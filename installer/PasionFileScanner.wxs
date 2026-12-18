@@ -2,7 +2,7 @@
 <Wix xmlns="http://wixtoolset.org/schemas/v4/wxs">
   <Package Name="Pasion File Scanner"
            Manufacturer="Pasion Cristiana"
-           Version="1.0.0"
+           Version="1.0.1"
            UpgradeCode="7B82D88D-1D2D-4F49-9F7C-2A3B3D6A2E10"
            Scope="perMachine">
     <SummaryInformation Description="Pasion File Scanner - fuente TWAIN virtual de 32 bits" />
