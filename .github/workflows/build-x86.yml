@@ -13,13 +13,6 @@ jobs:
         uses: actions/checkout@v4
       - name: Install MSBuild
         uses: microsoft/setup-msbuild@v2
-      - name: Install Qt 5.9.9 (32-bit MSVC 2015)
-        uses: jurplel/install-qt-action@v4
-        with:
-          version: '5.9.9'
-          arch: 'win32_msvc2015'
-          dir: '${{ runner.temp }}/Qt'
-          cache: true
       - name: Get official TWAIN source base
         shell: pwsh
         run: git clone --depth 1 https://github.com/twain/twain-samples.git upstream
@@ -28,12 +21,10 @@ jobs:
         run: ./scripts/Apply-PasionPatch.ps1
       - name: Build 32-bit TWAIN data source
         shell: pwsh
-        env:
-          QTDIR: ${{ env.QT_ROOT_DIR }}
         run: |
           $project = "upstream/TWAIN-Samples/Twain_DS_sample01/visual_studio/TWAINDS_VS2017.vcxproj"
           if (!(Test-Path $project)) { throw "TWAIN Visual Studio project not found." }
-          msbuild $project /m /p:Configuration=Release /p:Platform=Win32 /p:PlatformToolset=v143 /p:QTDIR="$env:QTDIR"
+          msbuild $project /m /p:Configuration=Release /p:Platform=Win32 /p:PlatformToolset=v143
       - name: Stage TWAIN source and runtime dependencies
         shell: pwsh
         run: |
@@ -44,19 +35,6 @@ jobs:
           if (!(Test-Path $runtime)) { throw "TWAIN build output folder was not created." }
           New-Item -ItemType Directory -Force -Path staging | Out-Null
           Copy-Item "$runtime/*" staging -Recurse -Force
-          # Qt loads platform plugins relative to the TWAIN data source folder.
-          # Package the Windows platform plugin at plugins/platforms/qwindows.dll.
-          $qtRoot = $env:QT_ROOT_DIR
-          $platformPlugin = Join-Path $qtRoot "plugins/platforms/qwindows.dll"
-          if (!(Test-Path $platformPlugin)) { throw "Qt Windows platform plugin not found: $platformPlugin" }
-          $platformDir = Join-Path $env:GITHUB_WORKSPACE "staging/plugins/platforms"
-          New-Item -ItemType Directory -Force -Path $platformDir | Out-Null
-          Copy-Item $platformPlugin (Join-Path $platformDir "qwindows.dll") -Force
-          # Remove the duplicate plugin copied by the upstream runtime staging.
-          $duplicatePlatformPlugin = Join-Path $env:GITHUB_WORKSPACE "staging/platforms/qwindows.dll"
-          if (Test-Path $duplicatePlatformPlugin) { Remove-Item $duplicatePlatformPlugin -Force }
-          $duplicatePlatformDir = Join-Path $env:GITHUB_WORKSPACE "staging/platforms"
-          if ((Test-Path $duplicatePlatformDir) -and !(Get-ChildItem $duplicatePlatformDir -Force)) { Remove-Item $duplicatePlatformDir -Force }
           Copy-Item "upstream/TWAIN-Samples/Twain_DS_sample01/README.txt" "staging/THIRD-PARTY-TWAIN-SAMPLE.txt"
           if (!(Get-ChildItem staging -Filter "*.ds")) { throw "No TWAIN .ds file was produced." }
       - name: Install WiX Toolset
