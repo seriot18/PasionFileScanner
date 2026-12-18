@@ -37,7 +37,17 @@ static bool PasionSelectFiles(std::vector<std::string>& files)
     ofn.Flags = OFN_EXPLORER | OFN_FILEMUSTEXIST | OFN_PATHMUSTEXIST |
                 OFN_ALLOWMULTISELECT | OFN_HIDEREADONLY | OFN_NOCHANGEDIR | OFN_ENABLESIZING;
     ofn.lpstrTitle = "Virtual File Scanner - Select documents";
-    if (!GetOpenFileNameA(&ofn))\n    {\n        DWORD dialogError = CommDlgExtendedError();\n        if (dialogError != 0)\n        {\n            char errorText[160];\n            sprintf_s(errorText, "The Windows file dialog could not open (error %lu).", (unsigned long)dialogError);\n            MessageBoxA(ofn.hwndOwner, errorText, "Virtual File Scanner", MB_OK | MB_ICONERROR);\n        }\n        return false;\n    }
+    if (!GetOpenFileNameA(&ofn))
+    {
+        DWORD dialogError = CommDlgExtendedError();
+        if (dialogError != 0)
+        {
+            char errorText[160];
+            sprintf_s(errorText, "The Windows file dialog could not open (error %lu).", (unsigned long)dialogError);
+            MessageBoxA(ofn.hwndOwner, errorText, "Virtual File Scanner", MB_OK | MB_ICONERROR);
+        }
+        return false;
+    }
 
     char* p = buffer;
     std::string first = p;
