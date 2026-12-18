@@ -19,8 +19,19 @@ $queueCode = @'
 // Pasión File Scanner: selected files are fed to the TWAIN host as ADF pages.
 static std::vector<std::string> g_pasionPages;
 static size_t g_pasionPageIndex = 0;
+static void PasionSetSelectedFilesInternal(const std::vector<std::string>& files)
+{
+    g_pasionPages = files;
+    g_pasionPageIndex = 0;
+}
+
 
 #ifdef TWH_CMP_MSC
+void PasionSetSelectedFiles(const std::vector<std::string>& files)
+{
+    PasionSetSelectedFilesInternal(files);
+}
+
 static bool PasionSelectFiles(std::vector<std::string>& files)
 {
     char buffer[65536] = { 0 };
@@ -134,29 +145,103 @@ $identity = $identity.Replace('"TWAIN2 Software Scanner"', '"Virtual File Scanne
 Write-Host "Set TWAIN identity to Pasion File Scanner."
 
 
-# Replace the Qt UI factory with the framework-independent TWAIN UI base.
+# Replace the Qt UI factory with a native Win32 configuration window.
 $uiPath = "upstream/TWAIN-Samples/Twain_DS_sample01/src/PasionWin32UI.cpp"
 $uiCode = @'
 #include "CommonDS.h"
 #include "CTWAINDS_FreeImage.h"
 #include "TWAIN_UI.h"
+#include <windows.h>
+#include <commdlg.h>
+#include <vector>
+#include <string>
 
-// CTWAINDS_FreeImage.h must precede TWAIN_UI.h because the latter declares
-// CreateUI(CTWAINDS_FreeImage*) and stores a pointer to that class.
+extern void PasionSetSelectedFiles(const std::vector<std::string>& files);
 
-// The scanner's file picker is a native Win32 common dialog in CScanner_FreeImage.
-// No Qt application, widgets, or platform plugins are needed.
-CTWAIN_UI* CreateUI(CTWAINDS_FreeImage *pDS)
-{
-    return new CTWAIN_UI(pDS);
-}
-
-void DestroyUI(CTWAIN_UI* pUI)
-{
-    delete pUI;
-}
+class PasionNativeUI : public CTWAIN_UI {
+    HWND m_w, m_list, m_preview;
+    std::vector<std::string> m_files;
+    enum { ADD=101, REMOVE=102, PREVIEW=103, IMPORT=104, EXIT=105 };
+    static LRESULT CALLBACK WndProc(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
+        PasionNativeUI* p=(PasionNativeUI*)GetWindowLongPtr(h,GWLP_USERDATA);
+        if(msg==WM_NCCREATE) {
+            p=(PasionNativeUI*)((CREATESTRUCT*)lp)->lpCreateParams;
+            SetWindowLongPtr(h,GWLP_USERDATA,(LONG_PTR)p);
+        }
+        if(!p) return DefWindowProc(h,msg,wp,lp);
+        if(msg==WM_COMMAND) {
+            switch(LOWORD(wp)) {
+            case ADD: p->AddFiles(); return 0;
+            case REMOVE: p->RemoveFile(); return 0;
+            case PREVIEW: p->Preview(); return 0;
+            case IMPORT:
+                if(!p->m_files.empty()) {
+                    PasionSetSelectedFiles(p->m_files);
+                    if(p->m_pDS->StartScanning()) p->m_pDS->DoXferReadyEvent();
+                } else p->AddFiles();
+                return 0;
+            case EXIT: p->m_pDS->DoCloseDSOkEvent(); ShowWindow(h,SW_HIDE); return 0;
+            }
+        }
+        if(msg==WM_CLOSE) { p->m_pDS->DoCloseDSRequestEvent(); ShowWindow(h,SW_HIDE); return 0; }
+        return DefWindowProc(h,msg,wp,lp);
+    }
+    void AddFiles() {
+        char b[65536]={0}; OPENFILENAMEA o={0}; o.lStructSize=sizeof(o); o.hwndOwner=m_w;
+        o.lpstrFilter="Images (*.jpg;*.jpeg;*.png;*.bmp;*.tif;*.tiff)\0*.jpg;*.jpeg;*.png;*.bmp;*.tif;*.tiff\0All files\0*.*\0";
+        o.lpstrFile=b; o.nMaxFile=sizeof(b); o.Flags=OFN_EXPLORER|OFN_FILEMUSTEXIST|OFN_ALLOWMULTISELECT|OFN_NOCHANGEDIR;
+        o.lpstrTitle="Agregar documentos";
+        if(!GetOpenFileNameA(&o)) return;
+        char* q=b; std::string dir=q; q+=dir.size()+1;
+        if(!*q) m_files.push_back(dir);
+        else while(*q) { std::string n=q; m_files.push_back(dir+"\\"+n); q+=n.size()+1; }
+        Refresh();
+    }
+    void Refresh() {
+        SendMessage(m_list,LB_RESETCONTENT,0,0);
+        for(size_t i=0;i<m_files.size();++i) {
+            const char* n=strrchr(m_files[i].c_str(),'\\');
+            SendMessageA(m_list,LB_ADDSTRING,0,(LPARAM)(n?n+1:m_files[i].c_str()));
+        }
+        PasionSetSelectedFiles(m_files);
+    }
+    void RemoveFile() {
+        int i=(int)SendMessage(m_list,LB_GETCURSEL,0,0);
+        if(i>=0 && i<(int)m_files.size()) { m_files.erase(m_files.begin()+i); Refresh(); }
+    }
+    void Preview() {
+        int i=(int)SendMessage(m_list,LB_GETCURSEL,0,0);
+        if(i>=0 && i<(int)m_files.size()) SetWindowTextA(m_preview,m_files[i].c_str());
+    }
+    void Button(const char* t,int id,int x,int w) {
+        CreateWindowA("BUTTON",t,WS_CHILD|WS_VISIBLE|BS_PUSHBUTTON,x,535,w,32,m_w,(HMENU)(INT_PTR)id,GetModuleHandle(NULL),NULL);
+    }
+public:
+    PasionNativeUI(CTWAINDS_FreeImage* d):CTWAIN_UI(d),m_w(NULL),m_list(NULL),m_preview(NULL) {}
+    TW_INT16 DisplayTWAINGUI(TW_USERINTERFACE d,bool setup,bool indicators) {
+        CTWAIN_UI::DisplayTWAINGUI(d,setup,indicators);
+        static const char* name="VirtualFileScannerWindow";
+        static bool reg=false;
+        if(!reg) { WNDCLASSA c={0}; c.lpfnWndProc=WndProc; c.hInstance=GetModuleHandle(NULL); c.hCursor=LoadCursor(NULL,IDC_ARROW); c.hbrBackground=(HBRUSH)(COLOR_BTNFACE+1); c.lpszClassName=name; if(!RegisterClassA(&c)&&GetLastError()!=ERROR_CLASS_ALREADY_EXISTS) return TWRC_FAILURE; reg=true; }
+        if(!m_w) {
+            m_w=CreateWindowExA(WS_EX_DLGMODALFRAME,name,"Virtual File Scanner - Configuración",WS_OVERLAPPED|WS_CAPTION|WS_SYSMENU|WS_MINIMIZEBOX,CW_USEDEFAULT,CW_USEDEFAULT,900,620,(HWND)d.hParent,NULL,GetModuleHandle(NULL),this);
+            if(!m_w) return TWRC_FAILURE;
+            CreateWindowA("STATIC","Perfil: Predeterminado     |     Origen: Archivos locales",WS_CHILD|WS_VISIBLE,20,16,840,28,m_w,NULL,GetModuleHandle(NULL),NULL);
+            CreateWindowA("STATIC","Documentos para importar",WS_CHILD|WS_VISIBLE,20,55,330,22,m_w,NULL,GetModuleHandle(NULL),NULL);
+            m_list=CreateWindowExA(WS_EX_CLIENTEDGE,"LISTBOX","",WS_CHILD|WS_VISIBLE|LBS_NOTIFY|WS_VSCROLL,20,82,330,400,m_w,NULL,GetModuleHandle(NULL),NULL);
+            CreateWindowA("STATIC","Vista previa",WS_CHILD|WS_VISIBLE,375,55,450,22,m_w,NULL,GetModuleHandle(NULL),NULL);
+            m_preview=CreateWindowExA(WS_EX_CLIENTEDGE,"STATIC","Seleccione un documento y pulse Vista previa.",WS_CHILD|WS_VISIBLE|SS_CENTER|SS_CENTERIMAGE,375,82,450,400,m_w,NULL,GetModuleHandle(NULL),NULL);
+            CreateWindowA("STATIC","Importación de imágenes y documentos locales: JPG, JPEG, PNG, BMP y TIFF.",WS_CHILD|WS_VISIBLE,20,495,820,25,m_w,NULL,GetModuleHandle(NULL),NULL);
+            Button("Agregar archivos...",ADD,20,145); Button("Quitar",REMOVE,175,90); Button("Vista previa",PREVIEW,375,120); Button("Importar",IMPORT,625,100); Button("Salir",EXIT,740,100);
+        }
+        ShowWindow(m_w,SW_SHOW); SetForegroundWindow(m_w); UpdateWindow(m_w); return TWRC_SUCCESS;
+    }
+    void DestroyTWAINGUI() { CTWAIN_UI::DestroyTWAINGUI(); if(m_w) ShowWindow(m_w,SW_HIDE); }
+};
+CTWAIN_UI* CreateUI(CTWAINDS_FreeImage* p) { return new PasionNativeUI(p); }
+void DestroyUI(CTWAIN_UI* p) { delete p; }
 '@
-[System.IO.File]::WriteAllText($uiPath, $uiCode, [System.Text.Encoding]::ASCII)
+[System.IO.File]::WriteAllText($uiPath,$uiCode,[System.Text.Encoding]::ASCII)
 
 # Remove all Qt compilation units, generated moc/resource files and Qt headers.
 [xml]$projXml = [System.IO.File]::ReadAllText($projectPath)
@@ -212,7 +297,7 @@ $dsPath = "upstream/TWAIN-Samples/Twain_DS_sample01/src/CTWAINDS_FreeImage.cpp"
 $dsSource = [System.IO.File]::ReadAllText($dsPath)
 $showUiAnchor = "if(FALSE == _pData->ShowUI)"
 if (-not $dsSource.Contains($showUiAnchor)) { throw "Could not locate TWAIN ShowUI branch." }
-$dsSource = $dsSource.Replace($showUiAnchor, "if(TRUE)")
+$dsSource = $dsSource.Replace($showUiAnchor, "if(FALSE == _pData->ShowUI)")
 $transferReadyBlock = @'
     if(! DoXferReadyEvent())
     {
@@ -231,9 +316,6 @@ $transferReadyReplacement = @'
       return TWRC_FAILURE;
     }
   }
-  // The native file picker and transfer-ready notification are complete.
-  // Do not fall through to the upstream empty text-mode UI.
-  return TWRC_SUCCESS;
   CTWAINContainerBool *pbCap = dynamic_cast<CTWAINContainerBool*>(findCapability(CAP_INDICATORS));
 '@
 if (-not $dsSource.Contains($transferReadyBlock)) { throw "Could not locate transfer-ready completion block." }
