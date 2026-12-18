@@ -44,6 +44,14 @@ jobs:
           if (!(Test-Path $runtime)) { throw "TWAIN build output folder was not created." }
           New-Item -ItemType Directory -Force -Path staging | Out-Null
           Copy-Item "$runtime/*" staging -Recurse -Force
+          # Qt loads platform plugins relative to the TWAIN data source folder.
+          # Package the Windows platform plugin at plugins/platforms/qwindows.dll.
+          $qtRoot = $env:QT_ROOT_DIR
+          $platformPlugin = Join-Path $qtRoot "plugins/platforms/qwindows.dll"
+          if (!(Test-Path $platformPlugin)) { throw "Qt Windows platform plugin not found: $platformPlugin" }
+          $platformDir = Join-Path $env:GITHUB_WORKSPACE "staging/plugins/platforms"
+          New-Item -ItemType Directory -Force -Path $platformDir | Out-Null
+          Copy-Item $platformPlugin (Join-Path $platformDir "qwindows.dll") -Force
           Copy-Item "upstream/TWAIN-Samples/Twain_DS_sample01/README.txt" "staging/THIRD-PARTY-TWAIN-SAMPLE.txt"
           if (!(Get-ChildItem staging -Filter "*.ds")) { throw "No TWAIN .ds file was produced." }
       - name: Install WiX Toolset
