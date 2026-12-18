@@ -33,7 +33,7 @@ jobs:
         run: |
           $project = "upstream/TWAIN-Samples/Twain_DS_sample01/visual_studio/TWAINDS_VS2017.vcxproj"
           if (!(Test-Path $project)) { throw "TWAIN Visual Studio project not found." }
-          msbuild $project /m /p:Configuration=Release /p:Platform=Win32 /p:PlatformToolset=v141 /p:QTDIR="$env:QTDIR"
+          msbuild $project /m /p:Configuration=Release /p:Platform=Win32 /p:PlatformToolset=v143 /p:QTDIR="$env:QTDIR"
       - name: Stage TWAIN source and runtime dependencies
         shell: pwsh
         run: |
