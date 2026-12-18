@@ -199,6 +199,31 @@ $dsSource = [System.IO.File]::ReadAllText($dsPath)
 $showUiAnchor = "if(FALSE == _pData->ShowUI)"
 if (-not $dsSource.Contains($showUiAnchor)) { throw "Could not locate TWAIN ShowUI branch." }
 $dsSource = $dsSource.Replace($showUiAnchor, "if(TRUE)")
+$transferReadyBlock = @'
+    if(! DoXferReadyEvent())
+    {
+      m_CurrentState = dsState_Open;
+      setConditionCode(TWCC_SEQERROR);
+      return TWRC_FAILURE;
+    }
+  }
+  CTWAINContainerBool *pbCap = dynamic_cast<CTWAINContainerBool*>(findCapability(CAP_INDICATORS));
+'@
+$transferReadyReplacement = @'
+    if(! DoXferReadyEvent())
+    {
+      m_CurrentState = dsState_Open;
+      setConditionCode(TWCC_SEQERROR);
+      return TWRC_FAILURE;
+    }
+  }
+  // The native file picker and transfer-ready notification are complete.
+  // Do not fall through to the upstream empty text-mode UI.
+  return TWRC_SUCCESS;
+  CTWAINContainerBool *pbCap = dynamic_cast<CTWAINContainerBool*>(findCapability(CAP_INDICATORS));
+'@
+if (-not $dsSource.Contains($transferReadyBlock)) { throw "Could not locate transfer-ready completion block." }
+$dsSource = $dsSource.Replace($transferReadyBlock, $transferReadyReplacement)
 [System.IO.File]::WriteAllText($dsPath, $dsSource, [System.Text.Encoding]::UTF8)
 Write-Host "Enabled native file picker for TWAIN ShowUI=TRUE and ShowUI=FALSE."
 
