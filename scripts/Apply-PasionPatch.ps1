@@ -109,3 +109,11 @@ $project = $project.Replace("User32.lib;", "User32.lib;comdlg32.lib;")
 $project = $project.Replace("user32.lib;", "user32.lib;comdlg32.lib;")
 [System.IO.File]::WriteAllText($projectPath, $project, [System.Text.Encoding]::UTF8)
 Write-Host "Added common-dialog library dependency."
+
+$identityPath = "upstream/TWAIN-Samples/Twain_DS_sample01/src/CTWAINDS_FreeImage.cpp"
+$identity = [System.IO.File]::ReadAllText($identityPath)
+$identity = $identity.Replace('"TWAIN Working Group"', '"Pasion Cristiana"')
+$identity = $identity.Replace('"Software Scan"', '"Virtual File Scanner"')
+$identity = $identity.Replace('"TWAIN2 Software Scanner"', '"Pasion File Scanner"')
+[System.IO.File]::WriteAllText($identityPath, $identity, [System.Text.Encoding]::UTF8)
+Write-Host "Set TWAIN identity to Pasion File Scanner."
