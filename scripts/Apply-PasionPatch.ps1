@@ -104,6 +104,11 @@ $newBlock = @'
     m_nMaxDocCount = (short)g_pasionPages.size();
     m_nDocCount = m_nMaxDocCount;
   }
+  if (g_pasionPageIndex == 0)
+  {
+    m_nMaxDocCount = (short)g_pasionPages.size();
+    m_nDocCount = m_nMaxDocCount;
+  }
   const std::string selectedPath = g_pasionPages[g_pasionPageIndex++];
   strncpy_s(m_szSourceImagePath, sizeof(m_szSourceImagePath),
             selectedPath.c_str(), _TRUNCATE);
