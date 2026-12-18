@@ -1,0 +1,39 @@
+name: Build x86 TWAIN source
+on:
+  workflow_dispatch:
+  push:
+    branches: [ main ]
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: windows-2022
+    steps:
+      - name: Checkout project
+        uses: actions/checkout@v4
+      - name: Install MSBuild
+        uses: microsoft/setup-msbuild@v2
+      - name: Install Qt 5.9.9 for MSVC 2017 x86
+        uses: jurplel/install-qt-action@v4
+        with:
+          version: '5.9.9'
+          arch: 'win32_msvc2017'
+          dir: '${{ runner.temp }}/Qt'
+          cache: true
+      - name: Fetch official TWAIN sample source
+        shell: pwsh
+        run: git clone --depth 1 https://github.com/twain/twain-samples.git upstream
+      - name: Build x86 TWAIN data source
+        shell: pwsh
+        run: |
+          $project = "upstream/TWAIN-Samples/Twain_DS_sample01/visual_studio/TWAINDS_VS2017.vcxproj"
+          if (!(Test-Path $project)) { throw "Official TWAIN sample project not found." }
+          msbuild $project /m /p:Configuration=Release /p:Platform=Win32 /p:QTDIR="$env:QT_ROOT_DIR" /p:OutDir="$env:GITHUB_WORKSPACE/out/"
+      - name: Publish build output for inspection
+        uses: actions/upload-artifact@v4
+        with:
+          name: PasionFileScanner-x86-build-candidate
+          path: |
+            out/**/*.ds
+            out/**/*.dll
+          if-no-files-found: error
