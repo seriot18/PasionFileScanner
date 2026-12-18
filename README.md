@@ -1,26 +1,32 @@
 # Pasión File Scanner
 
-Proyecto para desarrollar una fuente TWAIN virtual de 32 bits para Windows, destinada a aplicaciones anfitrionas C#.
+Fuente TWAIN virtual para Windows x86, orientada a aplicaciones de captura C# de 32 bits.
 
-## Objetivo funcional
+## Funciones incorporadas en esta primera implementación
 
-- Seleccionar archivos locales JPG/JPEG, PNG, BMP y TIFF.
-- Permitir selección múltiple.
-- Transferir páginas a la aplicación anfitriona mediante TWAIN.
-- Mantener TIFF multipágina como una secuencia de páginas cuando corresponda.
-- Distribuir la fuente mediante un instalador MSI x86 y ofrecer desinstalación.
-
-## Estado actual
-
-Este repositorio acaba de iniciar. **Todavía no contiene una fuente TWAIN propia terminada ni un MSI listo para instalar.** No descargues ni instales ningún artefacto de CI como versión final hasta que se haya validado la enumeración TWAIN, la apertura, la transferencia de imágenes y la desinstalación en Windows x86.
-
-## Base técnica
-
-Se está evaluando el ejemplo oficial de fuente virtual TWAIN:
-https://github.com/twain/twain-samples/tree/master/TWAIN-Samples/Twain_DS_sample01
-
-El ejemplo oficial es una base de referencia, no el producto Pasión File Scanner. Su código y dependencias mantienen sus licencias y avisos originales. La adaptación deberá implementar el selector de archivos y validar la transferencia real en una aplicación anfitriona de 32 bits.
+- Identidad TWAIN visible como **Pasion File Scanner**.
+- Selector nativo de Windows con selección múltiple.
+- Filtros para JPG/JPEG, PNG, BMP y TIFF.
+- Cola de archivos seleccionados para entregarlos al host como páginas de un alimentador virtual.
+- MSI x86 con instalación bajo `%WINDIR%\twain_32\PasionFileScanner` y desinstalación mediante Windows Installer.
 
 ## Compilación
 
-El flujo de GitHub Actions intenta preparar una compilación x86 de la fuente de referencia para comprobar la cadena de herramientas. Un artefacto de esa compilación no equivale al MSI final ni acredita compatibilidad con todas las aplicaciones TWAIN.
+GitHub Actions descarga el ejemplo oficial de TWAIN Working Group, aplica las adaptaciones de este repositorio, compila la fuente de 32 bits y empaqueta sus dependencias en un MSI.
+
+- Código de adaptación: `scripts/Apply-PasionPatch.ps1`
+- Definición del instalador: `installer/PasionFileScanner.wxs`
+- Flujo de compilación: `.github/workflows/build-x86.yml`
+
+## Aviso de pruebas
+
+Esta es una primera versión de integración y requiere validación en una aplicación TWAIN real de 32 bits. En particular, deben probarse la selección múltiple, las transferencias consecutivas, la cancelación del selector, la carga de TIFF multipágina y la desinstalación. La implementación actual carga cada archivo TIFF como una imagen; el soporte de páginas internas de un TIFF multipágina todavía no está implementado.
+
+El MSI solo debe considerarse candidato de prueba cuando el flujo de GitHub Actions termine correctamente. No se afirma compatibilidad universal con todos los hosts TWAIN.
+
+## Base de terceros
+
+La base técnica es el ejemplo de fuente TWAIN:
+https://github.com/twain/twain-samples/tree/master/TWAIN-Samples/Twain_DS_sample01
+
+Se conservan los avisos y términos de licencia de sus componentes. Esta adaptación es independiente de TwainImporterPro y no modifica ni elimina licencias de terceros.
