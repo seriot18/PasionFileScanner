@@ -164,6 +164,13 @@ $newCompile.SetAttribute("Include", "..\src\PasionWin32UI.cpp")
 # Remove Qt paths and libraries through the XML DOM. Do not regex-edit the
 # serialized project: the upstream vcxproj contains long event elements, and
 # deleting a matching line can remove XML closing tags.
+# The upstream project still has Qt-based pre/post-build commands (including windeployqt).
+# Remove those legacy commands; the workflow stages the compiled TWAIN DLL itself.
+$eventNodes = @($projXml.SelectNodes("//*[local-name()='PreBuildEvent' or local-name()='PostBuildEvent']"))
+foreach ($eventNode in $eventNodes) {
+    $eventNode.InnerText = ""
+}
+
 $propertyNodes = @($projXml.SelectNodes("//*[local-name()='AdditionalIncludeDirectories' or local-name()='AdditionalDependencies' or local-name()='AdditionalLibraryDirectories']"))
 foreach ($propertyNode in $propertyNodes) {
     $value = $propertyNode.InnerText
