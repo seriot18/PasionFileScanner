@@ -185,10 +185,23 @@ class PasionNativeUI : public CTWAIN_UI {
                     if(p->m_pDS->StartScanning()) p->m_pDS->DoXferReadyEvent();
                 } else p->AddFiles();
                 return 0;
-            case EXIT: p->m_pDS->DoCloseDSOkEvent(); ShowWindow(h,SW_HIDE); return 0;
+            case EXIT:
+                // Hide before notifying the host: the TWAIN close callback may
+                // synchronously destroy this UI object.
+                ShowWindow(h,SW_HIDE);
+                p->m_pDS->DoCloseDSOkEvent();
+                return 0;
             }
         }
-        if(msg==WM_CLOSE) { p->m_pDS->DoCloseDSRequestEvent(); ShowWindow(h,SW_HIDE); return 0; }
+        if(msg==WM_CLOSE) {
+            ShowWindow(h,SW_HIDE);
+            p->m_pDS->DoCloseDSRequestEvent();
+            return 0;
+        }
+        if(msg==WM_NCDESTROY) {
+            SetWindowLongPtr(h,GWLP_USERDATA,0);
+            return DefWindowProc(h,msg,wp,lp);
+        }
         return DefWindowProc(h,msg,wp,lp);
     }
     void AddFiles() {
@@ -223,7 +236,16 @@ class PasionNativeUI : public CTWAIN_UI {
     }
 public:
     PasionNativeUI(CTWAINDS_FreeImage* d):CTWAIN_UI(d),m_w(NULL),m_list(NULL),m_preview(NULL) {}
+    ~PasionNativeUI() {
+        // The HWND must not outlive the C++ object referenced by GWLP_USERDATA.
+        if(m_w && IsWindow(m_w)) {
+            SetWindowLongPtr(m_w,GWLP_USERDATA,0);
+            DestroyWindow(m_w);
+        }
+        m_w=NULL; m_list=NULL; m_preview=NULL;
+    }
     TW_INT16 DisplayTWAINGUI(TW_USERINTERFACE d,bool setup,bool indicators) {
+        if(m_w && !IsWindow(m_w)) { m_w=NULL; m_list=NULL; m_preview=NULL; }
         CTWAIN_UI::DisplayTWAINGUI(d,setup,indicators);
         static const char* name="VirtualFileScannerWindow";
         static bool reg=false;
