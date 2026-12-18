@@ -30,13 +30,13 @@ jobs:
         run: |
           $sample = "upstream/TWAIN-Samples/Twain_DS_sample01"
           $ds = "$sample/visual_studio/Release/TWAINDS_Sample32.ds"
-          $freeImage = "$sample/pub/external/bin/win32/FreeImage.dll"
+          $freeImage = "upstream/TWAIN-Samples/pub/external/bin/win32/FreeImage.dll"
           if (!(Test-Path $ds)) { throw "TWAIN x86 data source was not produced: $ds" }
           if (!(Test-Path $freeImage)) { throw "FreeImage x86 runtime was not found: $freeImage" }
           New-Item -ItemType Directory -Force -Path staging | Out-Null
           Copy-Item $ds staging -Force
           Copy-Item $freeImage staging -Force
-          $logo = "$sample/pub/bin/TWAIN_logo.png"
+          $logo = "upstream/TWAIN-Samples/pub/bin/TWAIN_logo.png"
           if (Test-Path $logo) { Copy-Item $logo staging -Force }
           Copy-Item "$sample/README.txt" "staging/THIRD-PARTY-TWAIN-SAMPLE.txt"
           if (!(Get-ChildItem staging -Filter "*.ds")) { throw "No TWAIN .ds file was staged." }
