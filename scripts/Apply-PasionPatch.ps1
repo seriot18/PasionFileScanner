@@ -102,3 +102,10 @@ if (-not $source.Contains("#include <windows.h>")) {
 }
 [System.IO.File]::WriteAllText($sourcePath, $source, [System.Text.Encoding]::UTF8)
 Write-Host "Patched TWAIN source with multi-file picker."
+
+$projectPath = "upstream/TWAIN-Samples/Twain_DS_sample01/visual_studio/TWAINDS_VS2017.vcxproj"
+$project = [System.IO.File]::ReadAllText($projectPath)
+$project = $project.Replace("User32.lib;", "User32.lib;comdlg32.lib;")
+$project = $project.Replace("user32.lib;", "user32.lib;comdlg32.lib;")
+[System.IO.File]::WriteAllText($projectPath, $project, [System.Text.Encoding]::UTF8)
+Write-Host "Added common-dialog library dependency."
