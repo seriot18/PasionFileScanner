@@ -72,7 +72,7 @@ jobs:
           foreach ($file in $files) {
             $index++
             $source = [System.Security.SecurityElement]::Escape($file.FullName)
-            [void]$xml.AppendLine('<Component Id="Payload' + $index + '" Guid="*"><File Source="' + $source + '" KeyPath="yes" /></Component>')
+            [void]$xml.AppendLine('<Component Id="Payload' + $index + '" Guid="*"><File Id="PayloadFile' + $index + '" Source="' + $source + '" KeyPath="yes" /></Component>')
           }
           [void]$xml.AppendLine('</ComponentGroup></Fragment></Wix>')
           [System.IO.File]::WriteAllText("$env:GITHUB_WORKSPACE/installer/Payload.generated.wxs", $xml.ToString(), [System.Text.UTF8Encoding]::new($false))
