@@ -17,10 +17,4 @@
       <ComponentGroupRef Id="Payload" />
     </Feature>
   </Package>
-
-  <Fragment>
-    <ComponentGroup Id="Payload" Directory="INSTALLFOLDER">
-      <Files Include="$(var.StagingDir)\\**" />
-    </ComponentGroup>
-  </Fragment>
 </Wix>
