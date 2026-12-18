@@ -51,11 +51,28 @@ jobs:
         run: |
           dotnet tool install --global wix --version 4.0.5
           "$env:USERPROFILE/.dotnet/tools" | Out-File -FilePath $env:GITHUB_PATH -Append
+      - name: Generate WiX payload components
+        shell: pwsh
+        run: |
+          $files = Get-ChildItem staging -File -Recurse
+          if (!$files) { throw "Staging directory is empty." }
+          $ns = 'http://wixtoolset.org/schemas/v4/wxs'
+          $xml = [System.Text.StringBuilder]::new()
+          [void]$xml.AppendLine('<?xml version="1.0" encoding="UTF-8"?>')
+          [void]$xml.AppendLine('<Wix xmlns="' + $ns + '"><Fragment><ComponentGroup Id="Payload" Directory="INSTALLFOLDER">')
+          $index = 0
+          foreach ($file in $files) {
+            $index++
+            $source = [System.Security.SecurityElement]::Escape($file.FullName)
+            [void]$xml.AppendLine('<Component Id="Payload' + $index + '" Guid="*"><File Source="' + $source + '" KeyPath="yes" /></Component>')
+          }
+          [void]$xml.AppendLine('</ComponentGroup></Fragment></Wix>')
+          [System.IO.File]::WriteAllText("$env:GITHUB_WORKSPACE/installer/Payload.generated.wxs", $xml.ToString(), [System.Text.UTF8Encoding]::new($false))
       - name: Build x86 MSI
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Force -Path dist | Out-Null
-          wix build -arch x86 -d StagingDir="$env:GITHUB_WORKSPACE/staging" installer/PasionFileScanner.wxs -o dist/PasionFileScanner_x86.msi
+          wix build -arch x86 installer/PasionFileScanner.wxs installer/Payload.generated.wxs -o dist/PasionFileScanner_x86.msi
           if (!(Test-Path "dist/PasionFileScanner_x86.msi")) { throw "MSI was not generated." }
       - name: Upload installer and build files
         uses: actions/upload-artifact@v4
