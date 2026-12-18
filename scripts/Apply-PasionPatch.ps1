@@ -4,11 +4,12 @@ $source = [System.IO.File]::ReadAllText($sourcePath)
 
 $includeAnchor = "#include <fcntl.h>"
 if (-not $source.Contains($includeAnchor)) { throw "Could not locate CScanner include anchor." }
-$source = $source.Replace($includeAnchor, @'
+$includeReplacement = @'
 #include <fcntl.h>
 #include <vector>
 #include <string>
-'@.TrimEnd())
+'@
+$source = $source.Replace($includeAnchor, $includeReplacement.TrimEnd())
 
 $macroAnchor = '#define kGETENV_XFERCOUNT "CAP_XFERCOUNT"'
 if (-not $source.Contains($macroAnchor)) { throw "Could not locate transfer-count anchor." }
