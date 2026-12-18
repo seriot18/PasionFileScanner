@@ -173,6 +173,7 @@ $uiCode = @'
 #include <string>
 
 extern void PasionSetSelectedFiles(const std::vector<std::string>& files);
+extern void PasionResetSelectedFiles();
 
 class PasionNativeUI : public CTWAIN_UI {
     HWND m_w, m_list, m_preview;
