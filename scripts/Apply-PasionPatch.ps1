@@ -157,15 +157,24 @@ $newCompile = $projXml.CreateElement("ClCompile", $projXml.DocumentElement.Names
 $newCompile.SetAttribute("Include", "..\src\PasionWin32UI.cpp")
 [void]$compileGroup.AppendChild($newCompile)
 
-# Strip Qt include paths and libraries from every configuration.
-$allText = $projXml.OuterXml
-$allText = $allText -replace '\$\(QTDIR\)\\include\\QtCore;?', ''
-$allText = $allText -replace '\$\(QTDIR\)\\include\\QtGui;?', ''
-$allText = $allText -replace '\$\(QTDIR\)\\include;?', ''
-$allText = $allText -replace '\$\(QTDIR\)\\\.\.\\msvc2015\\lib;?', ''
-$allText = $allText -replace '\$\(QTDIR\)\\lib;?', ''
-$allText = $allText -replace '(?i)(qtmaind?\.lib;|Qt5Cored?\.lib;|Qt5Guid?\.lib;|Qt5Widgetsd?\.lib;)', ''
-$allText = $allText -replace '(?m)^.*windeployqt\.exe.*(?:\r?\n)?', ''
-[System.IO.File]::WriteAllText($projectPath, $allText, [System.Text.Encoding]::UTF8)
+# Remove Qt paths and libraries through the XML DOM. Do not regex-edit the
+# serialized project: the upstream vcxproj contains long event elements, and
+# deleting a matching line can remove XML closing tags.
+$propertyNodes = @($projXml.SelectNodes("//*[local-name()='AdditionalIncludeDirectories' or local-name()='AdditionalDependencies' or local-name()='AdditionalLibraryDirectories']"))
+foreach ($propertyNode in $propertyNodes) {
+    $value = $propertyNode.InnerText
+    $value = $value -replace '\\$\(QTDIR\)\\include\\QtCore;?', ''
+    $value = $value -replace '\\$\(QTDIR\)\\include\\QtGui;?', ''
+    $value = $value -replace '\\$\(QTDIR\)\\include;?', ''
+    $value = $value -replace '\\$\(QTDIR\)\\\.\.\\msvc2015\\lib;?', ''
+    $value = $value -replace '\\$\(QTDIR\)\\lib;?', ''
+    $value = $value -replace '(?i)(qtmaind?\.lib;|Qt5Cored?\.lib;|Qt5Guid?\.lib;|Qt5Widgetsd?\.lib;)', ''
+    $propertyNode.InnerText = $value
+}
+$settings = New-Object System.Xml.XmlWriterSettings
+$settings.Encoding = New-Object System.Text.UTF8Encoding($false)
+$settings.Indent = $true
+$writer = [System.Xml.XmlWriter]::Create($projectPath, $settings)
+try { $projXml.Save($writer) } finally { $writer.Dispose() }
 
 Write-Host "Removed Qt from the TWAIN data source; using the native Windows UI base."
