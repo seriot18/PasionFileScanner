@@ -145,7 +145,7 @@ void DestroyUI(CTWAIN_UI* pUI)
 $nodes = @($projXml.SelectNodes("//*[local-name()='ClCompile' or local-name()='ClInclude' or local-name()='CustomBuild']"))
 foreach ($node in $nodes) {
     $include = $node.GetAttribute("Include")
-    if ($include -match 'Qt_|QT_UI|GeneratedFiles') {
+    if ($node.LocalName -eq 'CustomBuild' -or $include -match 'Qt_|QT_UI|GeneratedFiles|qtresources') {
         [void]$node.ParentNode.RemoveChild($node)
     }
 }
