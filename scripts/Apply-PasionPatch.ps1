@@ -118,3 +118,54 @@ $identity = $identity.Replace('"Software Scan"', '"Virtual File Scanner"')
 $identity = $identity.Replace('"TWAIN2 Software Scanner"', '"Pasion File Scanner"')
 [System.IO.File]::WriteAllText($identityPath, $identity, [System.Text.Encoding]::UTF8)
 Write-Host "Set TWAIN identity to Pasion File Scanner."
+
+
+# Replace the Qt UI factory with the framework-independent TWAIN UI base.
+$uiPath = "upstream/TWAIN-Samples/Twain_DS_sample01/src/PasionWin32UI.cpp"
+$uiCode = @'
+#include "CommonDS.h"
+#include "TWAIN_UI.h"
+
+// The scanner's file picker is a native Win32 common dialog in CScanner_FreeImage.
+// No Qt application, widgets, or platform plugins are needed.
+CTWAIN_UI* CreateUI(CTWAINDS_FreeImage *pDS)
+{
+    return new CTWAIN_UI(pDS);
+}
+
+void DestroyUI(CTWAIN_UI* pUI)
+{
+    delete pUI;
+}
+'@
+[System.IO.File]::WriteAllText($uiPath, $uiCode, [System.Text.Encoding]::ASCII)
+
+# Remove all Qt compilation units, generated moc/resource files and Qt headers.
+[xml]$projXml = [System.IO.File]::ReadAllText($projectPath)
+$nodes = @($projXml.SelectNodes("//*[local-name()='ClCompile' or local-name()='ClInclude' or local-name()='CustomBuild']"))
+foreach ($node in $nodes) {
+    $include = $node.GetAttribute("Include")
+    if ($include -match 'Qt_|QT_UI|GeneratedFiles') {
+        [void]$node.ParentNode.RemoveChild($node)
+    }
+}
+# Register the small native UI factory.
+$ns = New-Object System.Xml.XmlNamespaceManager($projXml.NameTable)
+$ns.AddNamespace("m", "http://schemas.microsoft.com/developer/msbuild/2003")
+$compileGroup = $projXml.SelectSingleNode("//m:ItemGroup[m:ClCompile]", $ns)
+$newCompile = $projXml.CreateElement("ClCompile", $projXml.DocumentElement.NamespaceURI)
+$newCompile.SetAttribute("Include", "..\src\PasionWin32UI.cpp")
+[void]$compileGroup.AppendChild($newCompile)
+
+# Strip Qt include paths and libraries from every configuration.
+$allText = $projXml.OuterXml
+$allText = $allText -replace '\$\(QTDIR\)\\include\\QtCore;?', ''
+$allText = $allText -replace '\$\(QTDIR\)\\include\\QtGui;?', ''
+$allText = $allText -replace '\$\(QTDIR\)\\include;?', ''
+$allText = $allText -replace '\$\(QTDIR\)\\\.\.\\msvc2015\\lib;?', ''
+$allText = $allText -replace '\$\(QTDIR\)\\lib;?', ''
+$allText = $allText -replace '(?i)(qtmaind?\.lib;|Qt5Cored?\.lib;|Qt5Guid?\.lib;|Qt5Widgetsd?\.lib;)', ''
+$allText = $allText -replace '(?m)^.*windeployqt\.exe.*(?:\r?\n)?', ''
+[System.IO.File]::WriteAllText($projectPath, $allText, [System.Text.Encoding]::UTF8)
+
+Write-Host "Removed Qt from the TWAIN data source; using the native Windows UI base."
