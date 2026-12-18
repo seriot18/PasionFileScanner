@@ -189,3 +189,16 @@ $writer = [System.Xml.XmlWriter]::Create($projectPath, $settings)
 try { $projXml.Save($writer) } finally { $writer.Dispose() }
 
 Write-Host "Removed Qt from the TWAIN data source; using the native Windows UI base."
+
+# The upstream framework-independent UI is intentionally empty. In ShowUI=TRUE
+# mode it previously returned success without displaying anything or notifying
+# the host. Use the native file picker for both TWAIN UI modes, then signal
+# transfer-ready so the host can receive the selected document.
+$dsPath = "upstream/TWAIN-Samples/Twain_DS_sample01/src/CTWAINDS_FreeImage.cpp"
+$dsSource = [System.IO.File]::ReadAllText($dsPath)
+$showUiAnchor = "if(FALSE == _pData->ShowUI)"
+if (-not $dsSource.Contains($showUiAnchor)) { throw "Could not locate TWAIN ShowUI branch." }
+$dsSource = $dsSource.Replace($showUiAnchor, "if(TRUE)")
+[System.IO.File]::WriteAllText($dsPath, $dsSource, [System.Text.Encoding]::UTF8)
+Write-Host "Enabled native file picker for TWAIN ShowUI=TRUE and ShowUI=FALSE."
+
