@@ -1,16 +1,16 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <Wix xmlns="http://wixtoolset.org/schemas/v4/wxs">
-  <Package Name="Pasion File Scanner"
+  <Package Name="Virtual File Scanner"
            Manufacturer="Pasion Cristiana"
-           Version="1.0.1"
+           Version="1.0.2"
            UpgradeCode="7B82D88D-1D2D-4F49-9F7C-2A3B3D6A2E10"
            Scope="perMachine">
-    <SummaryInformation Description="Pasion File Scanner - fuente TWAIN virtual de 32 bits" />
+    <SummaryInformation Description="Virtual File Scanner - fuente TWAIN virtual de 32 bits" />
     <MajorUpgrade DowngradeErrorMessage="Ya existe una versión más reciente de Pasion File Scanner." />
     <MediaTemplate EmbedCab="yes" />
     <StandardDirectory Id="WindowsFolder">
       <Directory Id="TWAIN32ROOT" Name="twain_32">
-        <Directory Id="INSTALLFOLDER" Name="PasionFileScanner" />
+        <Directory Id="INSTALLFOLDER" Name="VirtualFileScanner" />
       </Directory>
     </StandardDirectory>
     <Feature Id="MainFeature" Title="Pasion File Scanner" Level="1">
