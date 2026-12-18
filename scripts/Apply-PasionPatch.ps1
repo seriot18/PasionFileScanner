@@ -27,13 +27,17 @@ static bool PasionSelectFiles(std::vector<std::string>& files)
     OPENFILENAMEA ofn;
     ZeroMemory(&ofn, sizeof(ofn));
     ofn.lStructSize = sizeof(ofn);
+    // Attach the common dialog to the TWAIN host foreground window so it is not
+    // created behind the scanning application.
+    ofn.hwndOwner = GetActiveWindow();
+    if (ofn.hwndOwner == NULL) ofn.hwndOwner = GetForegroundWindow();
     ofn.lpstrFilter = "Image files (*.jpg;*.jpeg;*.png;*.bmp;*.tif;*.tiff)\0*.jpg;*.jpeg;*.png;*.bmp;*.tif;*.tiff\0All files (*.*)\0*.*\0";
     ofn.lpstrFile = buffer;
     ofn.nMaxFile = sizeof(buffer);
     ofn.Flags = OFN_EXPLORER | OFN_FILEMUSTEXIST | OFN_PATHMUSTEXIST |
-                OFN_ALLOWMULTISELECT | OFN_HIDEREADONLY;
-    ofn.lpstrTitle = "Pasion File Scanner - Select documents";
-    if (!GetOpenFileNameA(&ofn)) return false;
+                OFN_ALLOWMULTISELECT | OFN_HIDEREADONLY | OFN_NOCHANGEDIR | OFN_ENABLESIZING;
+    ofn.lpstrTitle = "Virtual File Scanner - Select documents";
+    if (!GetOpenFileNameA(&ofn))\n    {\n        DWORD dialogError = CommDlgExtendedError();\n        if (dialogError != 0)\n        {\n            char errorText[160];\n            sprintf_s(errorText, "The Windows file dialog could not open (error %lu).", (unsigned long)dialogError);\n            MessageBoxA(ofn.hwndOwner, errorText, "Virtual File Scanner", MB_OK | MB_ICONERROR);\n        }\n        return false;\n    }
 
     char* p = buffer;
     std::string first = p;
@@ -115,7 +119,7 @@ $identityPath = "upstream/TWAIN-Samples/Twain_DS_sample01/src/CTWAINDS_FreeImage
 $identity = [System.IO.File]::ReadAllText($identityPath)
 $identity = $identity.Replace('"TWAIN Working Group"', '"Pasion Cristiana"')
 $identity = $identity.Replace('"Software Scan"', '"Virtual File Scanner"')
-$identity = $identity.Replace('"TWAIN2 Software Scanner"', '"Pasion File Scanner"')
+$identity = $identity.Replace('"TWAIN2 Software Scanner"', '"Virtual File Scanner"')
 [System.IO.File]::WriteAllText($identityPath, $identity, [System.Text.Encoding]::UTF8)
 Write-Host "Set TWAIN identity to Pasion File Scanner."
 
