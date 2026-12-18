@@ -285,7 +285,7 @@ public:
         }
         m_w=NULL; m_list=NULL; m_preview=NULL;
         m_files.clear();
-        PasionResetSelectedFiles();
+        PasionSetSelectedFiles(std::vector<std::string>());
     }
 };
 CTWAIN_UI* CreateUI(CTWAINDS_FreeImage* p) { return new PasionNativeUI(p); }
