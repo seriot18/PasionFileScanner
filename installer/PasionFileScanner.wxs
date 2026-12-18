@@ -4,8 +4,7 @@
            Manufacturer="Pasion Cristiana"
            Version="1.0.0"
            UpgradeCode="7B82D88D-1D2D-4F49-9F7C-2A3B3D6A2E10"
-           Scope="perMachine"
-           Platform="x86">
+           Scope="perMachine">
     <SummaryInformation Description="Pasión File Scanner - fuente TWAIN virtual de 32 bits" />
     <MajorUpgrade DowngradeErrorMessage="Ya existe una versión más reciente de Pasión File Scanner." />
     <MediaTemplate EmbedCab="yes" />
