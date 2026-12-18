@@ -1,0 +1,83 @@
+diff --git a/TWAIN-Samples/Twain_DS_sample01/src/CScanner_FreeImage.cpp b/TWAIN-Samples/Twain_DS_sample01/src/CScanner_FreeImage.cpp
+--- a/TWAIN-Samples/Twain_DS_sample01/src/CScanner_FreeImage.cpp
++++ b/TWAIN-Samples/Twain_DS_sample01/src/CScanner_FreeImage.cpp
+@@
+ #include <fcntl.h>
++#include <vector>
++#include <string>
+ #ifdef TWH_CMP_MSC
+ #include <io.h>
++#include <windows.h>
++#include <commdlg.h>
+@@
+ #define kGETENV_XFERCOUNT "CAP_XFERCOUNT"
++
++// Pasión File Scanner: selected files are treated as pages in a virtual ADF.
++// The queue is local to this TWAIN source process and is reset when exhausted.
++static std::vector<std::string> g_pasionPages;
++static size_t g_pasionPageIndex = 0;
++
++#ifdef TWH_CMP_MSC
++static bool PasionSelectFiles(std::vector<std::string>& files)
++{
++  char buffer[65536] = { 0 };
++  OPENFILENAMEA ofn;
++  ZeroMemory(&ofn, sizeof(ofn));
++  ofn.lStructSize = sizeof(ofn);
++  ofn.lpstrFilter = "Image files (*.jpg;*.jpeg;*.png;*.bmp;*.tif;*.tiff)\0*.jpg;*.jpeg;*.png;*.bmp;*.tif;*.tiff\0All files (*.*)\0*.*\0";
++  ofn.lpstrFile = buffer;
++  ofn.nMaxFile = sizeof(buffer);
++  ofn.Flags = OFN_EXPLORER | OFN_FILEMUSTEXIST | OFN_PATHMUSTEXIST |
++              OFN_ALLOWMULTISELECT | OFN_HIDEREADONLY;
++  ofn.lpstrTitle = "Pasión File Scanner - Selecciona los documentos";
++  if (!GetOpenFileNameA(&ofn)) return false;
++
++  char* p = buffer;
++  std::string first = p;
++  p += first.size() + 1;
++  if (*p == 0)
++  {
++    files.push_back(first);
++  }
++  else
++  {
++    while (*p)
++    {
++      std::string name = p;
++      files.push_back(first + "\\" + name);
++      p += name.size() + 1;
++    }
++  }
++  return !files.empty();
++}
++#endif
+@@
+ bool CScanner_FreeImage::acquireImage()
+ {
+@@
+-  // get the image if it exists
+-  if(FALSE == FILE_EXISTS(m_szSourceImagePath))
++  // Ask for a batch when the previous selection has been consumed.
++#ifdef TWH_CMP_MSC
++  if (g_pasionPageIndex >= g_pasionPages.size())
++  {
++    g_pasionPages.clear();
++    g_pasionPageIndex = 0;
++    if (!PasionSelectFiles(g_pasionPages))
++      return false;
++    m_nMaxDocCount = (short)g_pasionPages.size();
++    m_nDocCount = m_nMaxDocCount;
++  }
++  const std::string selectedPath = g_pasionPages[g_pasionPageIndex++];
++  strncpy_s(m_szSourceImagePath, sizeof(m_szSourceImagePath),
++            selectedPath.c_str(), _TRUNCATE);
++#endif
++
++  // get the selected image
++  if(FALSE == FILE_EXISTS(m_szSourceImagePath))
+@@
+-  FREE_IMAGE_FORMAT fif = FreeImage_GetFileType(m_szSourceImagePath);
++  FREE_IMAGE_FORMAT fif = FreeImage_GetFileType(m_szSourceImagePath);
++  if (fif == FIF_UNKNOWN)
++    fif = FreeImage_GetFIFFromFilename(m_szSourceImagePath);
+*** End Patch
