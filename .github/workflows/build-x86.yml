@@ -52,6 +52,11 @@ jobs:
           $platformDir = Join-Path $env:GITHUB_WORKSPACE "staging/plugins/platforms"
           New-Item -ItemType Directory -Force -Path $platformDir | Out-Null
           Copy-Item $platformPlugin (Join-Path $platformDir "qwindows.dll") -Force
+          # Remove the duplicate plugin copied by the upstream runtime staging.
+          $duplicatePlatformPlugin = Join-Path $env:GITHUB_WORKSPACE "staging/platforms/qwindows.dll"
+          if (Test-Path $duplicatePlatformPlugin) { Remove-Item $duplicatePlatformPlugin -Force }
+          $duplicatePlatformDir = Join-Path $env:GITHUB_WORKSPACE "staging/platforms"
+          if ((Test-Path $duplicatePlatformDir) -and !(Get-ChildItem $duplicatePlatformDir -Force)) { Remove-Item $duplicatePlatformDir -Force }
           Copy-Item "upstream/TWAIN-Samples/Twain_DS_sample01/README.txt" "staging/THIRD-PARTY-TWAIN-SAMPLE.txt"
           if (!(Get-ChildItem staging -Filter "*.ds")) { throw "No TWAIN .ds file was produced." }
       - name: Install WiX Toolset
