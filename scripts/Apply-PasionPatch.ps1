@@ -124,7 +124,11 @@ Write-Host "Set TWAIN identity to Pasion File Scanner."
 $uiPath = "upstream/TWAIN-Samples/Twain_DS_sample01/src/PasionWin32UI.cpp"
 $uiCode = @'
 #include "CommonDS.h"
+#include "CTWAINDS_FreeImage.h"
 #include "TWAIN_UI.h"
+
+// CTWAINDS_FreeImage.h must precede TWAIN_UI.h because the latter declares
+// CreateUI(CTWAINDS_FreeImage*) and stores a pointer to that class.
 
 // The scanner's file picker is a native Win32 common dialog in CScanner_FreeImage.
 // No Qt application, widgets, or platform plugins are needed.
