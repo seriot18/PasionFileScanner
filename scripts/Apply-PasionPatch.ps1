@@ -25,11 +25,22 @@ static void PasionSetSelectedFilesInternal(const std::vector<std::string>& files
     g_pasionPageIndex = 0;
 }
 
+static void PasionClearSelectedFilesInternal()
+{
+    g_pasionPages.clear();
+    g_pasionPageIndex = 0;
+}
+
 
 #ifdef TWH_CMP_MSC
 void PasionSetSelectedFiles(const std::vector<std::string>& files)
 {
     PasionSetSelectedFilesInternal(files);
+}
+
+void PasionResetSelectedFiles()
+{
+    PasionClearSelectedFilesInternal();
 }
 
 static bool PasionSelectFiles(std::vector<std::string>& files)
@@ -263,7 +274,18 @@ public:
         }
         ShowWindow(m_w,SW_SHOW); SetForegroundWindow(m_w); UpdateWindow(m_w); return TWRC_SUCCESS;
     }
-    void DestroyTWAINGUI() { CTWAIN_UI::DestroyTWAINGUI(); if(m_w) ShowWindow(m_w,SW_HIDE); }
+    void DestroyTWAINGUI() {
+        CTWAIN_UI::DestroyTWAINGUI();
+        // A TWAIN disable ends this UI session. Recreate the HWND on the next
+        // enable so it cannot retain a stale host parent or window userdata.
+        if(m_w && IsWindow(m_w)) {
+            SetWindowLongPtr(m_w,GWLP_USERDATA,0);
+            DestroyWindow(m_w);
+        }
+        m_w=NULL; m_list=NULL; m_preview=NULL;
+        m_files.clear();
+        PasionResetSelectedFiles();
+    }
 };
 CTWAIN_UI* CreateUI(CTWAINDS_FreeImage* p) { return new PasionNativeUI(p); }
 void DestroyUI(CTWAIN_UI* p) { delete p; }
@@ -322,6 +344,14 @@ Write-Host "Removed Qt from the TWAIN data source; using the native Windows UI b
 # transfer-ready so the host can receive the selected document.
 $dsPath = "upstream/TWAIN-Samples/Twain_DS_sample01/src/CTWAINDS_FreeImage.cpp"
 $dsSource = [System.IO.File]::ReadAllText($dsPath)
+$dsSource = $dsSource.Replace('#include "CTWAINDS_FreeImage.h"', '#include "CTWAINDS_FreeImage.h"' + [Environment]::NewLine + '#include <vector>' + [Environment]::NewLine + 'extern void PasionResetSelectedFiles();')
+$nl = [Environment]::NewLine
+$openAnchor = "  // store the pointer of the originating scan requestor." + $nl + "  m_App = *_pOrigin;"
+if (-not $dsSource.Contains($openAnchor)) { throw "Could not locate openDS session anchor." }
+$dsSource = $dsSource.Replace($openAnchor, "  // Reset per-session file state before accepting a new host connection." + $nl + "  PasionResetSelectedFiles();" + $nl + $nl + $openAnchor)
+$closeAnchor = "  memset(&m_App, 0, sizeof(m_App));" + $nl + "  return TWRC_SUCCESS;"
+if (-not $dsSource.Contains($closeAnchor)) { throw "Could not locate closeDS session anchor." }
+$dsSource = $dsSource.Replace($closeAnchor, "  PasionResetSelectedFiles();" + $nl + $closeAnchor)
 $showUiAnchor = "if(FALSE == _pData->ShowUI)"
 if (-not $dsSource.Contains($showUiAnchor)) { throw "Could not locate TWAIN ShowUI branch." }
 $dsSource = $dsSource.Replace($showUiAnchor, "if(FALSE == _pData->ShowUI)")
