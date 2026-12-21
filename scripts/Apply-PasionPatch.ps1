@@ -251,6 +251,8 @@ class PasionNativeUI : public CTWAIN_UI {
         if(needed<=0) return;
         std::vector<wchar_t> path((size_t)needed);
         MultiByteToWideChar(CP_ACP,0,m_files[i].c_str(),-1,path.data(),needed);
+        HRESULT comHr=CoInitializeEx(NULL,COINIT_APARTMENTTHREADED);
+        bool uninitCom=SUCCEEDED(comHr);
         IShellItem* item=NULL;
         IShellItemImageFactory* factory=NULL;
         HBITMAP bitmap=NULL;
@@ -262,6 +264,7 @@ class PasionNativeUI : public CTWAIN_UI {
         }
         if(factory) factory->Release();
         if(item) item->Release();
+        if(uninitCom) CoUninitialize();
         if(FAILED(hr) || !bitmap) {
             SetWindowTextA(m_preview,"No hay vista previa disponible. Para PDF, instala un visor con proveedor de miniaturas.");
             return;
@@ -277,6 +280,7 @@ public:
     PasionNativeUI(CTWAINDS_FreeImage* d):CTWAIN_UI(d),m_w(NULL),m_list(NULL),m_preview(NULL),m_previewBitmap(NULL) {}
     ~PasionNativeUI() {
         // The HWND must not outlive the C++ object referenced by GWLP_USERDATA.
+        if(m_previewBitmap) { DeleteObject(m_previewBitmap); m_previewBitmap=NULL; }
         if(m_w && IsWindow(m_w)) {
             SetWindowLongPtr(m_w,GWLP_USERDATA,0);
             DestroyWindow(m_w);
@@ -304,6 +308,7 @@ public:
     }
     void DestroyTWAINGUI() {
         CTWAIN_UI::DestroyTWAINGUI();
+        if(m_previewBitmap) { DeleteObject(m_previewBitmap); m_previewBitmap=NULL; }
         // A TWAIN disable ends this UI session. Recreate the HWND on the next
         // enable so it cannot retain a stale host parent or window userdata.
         if(m_w && IsWindow(m_w)) {
