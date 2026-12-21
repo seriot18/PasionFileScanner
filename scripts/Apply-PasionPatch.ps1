@@ -159,6 +159,20 @@ $imagePrepReplacement = @'
   m_nSourceWidth  = FreeImage_GetWidth(m_pDIB);
   m_nSourceHeight = FreeImage_GetHeight(m_pDIB);
 
+  // Experimental SIGAR compatibility rule:
+  // For images above 5 megapixels, normalize the in-memory source resolution
+  // to 300 DPI. The original file on disk is never modified. The existing
+  // TWAIN rescale below then honors the host-requested transfer resolution.
+  // This threshold is intentionally isolated on a test branch for validation.
+  const unsigned long long sourcePixelCount =
+      (unsigned long long)m_nSourceWidth * (unsigned long long)m_nSourceHeight;
+  if (sourcePixelCount > 5000000ULL)
+  {
+    const unsigned int sigarDpm300 = 11811; // 300 DPI * 39.37007874
+    FreeImage_SetDotsPerMeterX(m_pDIB, sigarDpm300);
+    FreeImage_SetDotsPerMeterY(m_pDIB, sigarDpm300);
+  }
+
   // FreeImage returns dots-per-meter as an unsigned integer. Keep the full
   // value and use floating-point DPI math; WORD intermediates can overflow
   // for high-resolution JPEG metadata. If DPI metadata is absent/invalid,
