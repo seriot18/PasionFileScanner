@@ -142,6 +142,87 @@ $source = $source.Replace($oldBlock, $newBlock)
 if (-not $source.Contains("#include <windows.h>")) {
   $source = $source.Replace("#include <io.h>", "#include <io.h>" + [Environment]::NewLine + "#include <windows.h>" + [Environment]::NewLine + "#include <commdlg.h>")
 }
+# Harden image geometry and scanline copying. The upstream sample used WORD
+# for FreeImage dimensions/DPM and could truncate high-resolution metadata.
+$imagePrepAnchor = @'
+  m_nSourceWidth   = FreeImage_GetWidth(m_pDIB);
+  m_nSourceHeight  = FreeImage_GetHeight(m_pDIB);
+  WORD res = 0;
+
+  res = FreeImage_GetDotsPerMeterX( m_pDIB );
+  WORD unNewWidth  = WORD(m_nSourceWidth /(WORD)((float)res/39.37 + 0.5)* m_fXResolution);
+
+  res = FreeImage_GetDotsPerMeterY( m_pDIB );
+  WORD unNewHeight = WORD(m_nSourceHeight/(WORD)((float)res/39.37 + 0.5)* m_fYResolution);
+'@
+$imagePrepReplacement = @'
+  m_nSourceWidth  = FreeImage_GetWidth(m_pDIB);
+  m_nSourceHeight = FreeImage_GetHeight(m_pDIB);
+
+  // FreeImage returns dots-per-meter as an unsigned integer. Keep the full
+  // value and use floating-point DPI math; WORD intermediates can overflow
+  // for high-resolution JPEG metadata. If DPI metadata is absent/invalid,
+  // preserve the original pixel dimensions instead of dividing by zero.
+  const unsigned int dpmX = FreeImage_GetDotsPerMeterX(m_pDIB);
+  const unsigned int dpmY = FreeImage_GetDotsPerMeterY(m_pDIB);
+  const double sourceDpiX = dpmX ? ((double)dpmX / 39.37007874015748) : (double)m_fXResolution;
+  const double sourceDpiY = dpmY ? ((double)dpmY / 39.37007874015748) : (double)m_fYResolution;
+  DWORD newWidth = m_nSourceWidth;
+  DWORD newHeight = m_nSourceHeight;
+
+  if (m_fXResolution > 0.0f && sourceDpiX > 0.0)
+    newWidth = (DWORD)(((double)m_nSourceWidth * (double)m_fXResolution / sourceDpiX) + 0.5);
+  if (m_fYResolution > 0.0f && sourceDpiY > 0.0)
+    newHeight = (DWORD)(((double)m_nSourceHeight * (double)m_fYResolution / sourceDpiY) + 0.5);
+
+  if (newWidth == 0 || newHeight == 0 || newWidth > 0x7fffffffUL || newHeight > 0x7fffffffUL)
+    return false;
+'@;
+if (-not $source.Contains($imagePrepAnchor)) { throw "Could not locate image DPI/dimension calculation block." }
+$source = $source.Replace($imagePrepAnchor, $imagePrepReplacement)
+
+$scanlineAnchor = @'
+      memcpy( pTransferBuffer, pBits+m_nRowOffset, MIN(m_nDestBytesPerRow, FreeImage_GetLine(m_pDIB)) );
+
+      // Check to see if the result image width is wider than what we have.
+      // If it is wider fill it in with 0es
+      if(m_nDestBytesPerRow > FreeImage_GetLine(m_pDIB))
+      {
+        memset( pTransferBuffer+FreeImage_GetLine(m_pDIB), 0, m_nDestBytesPerRow - FreeImage_GetLine(m_pDIB) );
+      }
+'@
+$scanlineReplacement = @'
+      // Account for the left-edge byte offset before copying. The old code
+      // compared against the full pitch after applying the offset, which could
+      // read beyond the end of a scanline for cropped frames.
+      const DWORD lineBytes = FreeImage_GetLine(m_pDIB);
+      const DWORD availableBytes = (lineBytes > m_nRowOffset) ? (lineBytes - m_nRowOffset) : 0;
+      const DWORD bytesToCopy = MIN(m_nDestBytesPerRow, availableBytes);
+      if (bytesToCopy > 0)
+        memcpy(pTransferBuffer, pBits + m_nRowOffset, bytesToCopy);
+      if (m_nDestBytesPerRow > bytesToCopy)
+        memset(pTransferBuffer + bytesToCopy, 0, m_nDestBytesPerRow - bytesToCopy);
+'@;
+if (-not $source.Contains($scanlineAnchor)) { throw "Could not locate scanline copy block." }
+$source = $source.Replace($scanlineAnchor, $scanlineReplacement)
+
+# Replace the rescale call's legacy bilinear filter with bicubic interpolation.
+$source = $source.Replace('pDib = FreeImage_Rescale( m_pDIB, unNewWidth, unNewHeight, FILTER_BILINEAR);','pDib = FreeImage_Rescale(m_pDIB, (int)newWidth, (int)newHeight, FILTER_BICUBIC);')
+
+# Widen internal counters/dimensions so images are not silently truncated at 16 bits.
+$headerPath = "upstream/TWAIN-Samples/Twain_DS_sample01/src/CScanner_FreeImage.h"
+$header = [System.IO.File]::ReadAllText($headerPath)
+$header = $header.Replace('  WORD              m_nScanLine;', '  DWORD             m_nScanLine;')
+$header = $header.Replace('  WORD              m_nSourceWidth;', '  DWORD             m_nSourceWidth;')
+$header = $header.Replace('  WORD              m_nSourceHeight;', '  DWORD             m_nSourceHeight;')
+[System.IO.File]::WriteAllText($headerPath, $header, [System.Text.Encoding]::UTF8)
+
+# Match the widened scanline counters in the implementation.
+$source = $source.Replace('  WORD    nRow      = 0;', '  DWORD   nRow      = 0;')
+$source = $source.Replace('  WORD    nMaxRows  = (WORD)(dwRead / m_nDestBytesPerRow);', '  DWORD   nMaxRows  = dwRead / m_nDestBytesPerRow;')
+[System.IO.File]::WriteAllText($sourcePath, $source, [System.Text.Encoding]::UTF8)
+Write-Host "Hardened image DPI, dimensions, and scanline transfer."
+
 [System.IO.File]::WriteAllText($sourcePath, $source, [System.Text.Encoding]::UTF8)
 Write-Host "Patched TWAIN source with multi-file picker."
 
