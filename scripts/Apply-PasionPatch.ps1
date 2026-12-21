@@ -274,23 +274,52 @@ $uiCode = @'
 extern void PasionSetSelectedFiles(const std::vector<std::string>& files);
 extern void PasionResetSelectedFiles();
 
-// Append-only lifecycle trace for diagnosing repeated TWAIN enable/disable
-// cycles. The file is written under the current user's TEMP directory.
-static void PasionLifecycleLog(const char* eventName) {
-    char path[MAX_PATH] = {0};
-    if (!GetTempPathA(MAX_PATH, path)) return;
-    strcat_s(path, MAX_PATH, "VirtualFileScanner-lifecycle.log");
+// Append-only lifecycle trace. Try the process TEMP folder and a dedicated
+// per-user AppData folder; also emit to the debugger so a failed disk write is
+// not completely silent.
+static void PasionWriteLifecycleLog(const char* path, const char* line, DWORD length) {
     HANDLE file = CreateFileA(path, FILE_APPEND_DATA, FILE_SHARE_READ | FILE_SHARE_WRITE,
                               NULL, OPEN_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);
-    if (file == INVALID_HANDLE_VALUE) return;
+    if (file == INVALID_HANDLE_VALUE) {
+        char errorLine[384] = {0};
+        sprintf_s(errorLine, "VirtualFileScanner log open failed (%lu): %s\\r\\n",
+                  (unsigned long)GetLastError(), path);
+        OutputDebugStringA(errorLine);
+        return;
+    }
+    DWORD written = 0;
+    WriteFile(file, line, length, &written, NULL);
+    CloseHandle(file);
+}
+static void PasionLifecycleLog(const char* eventName) {
     SYSTEMTIME now; GetLocalTime(&now);
-    char line[256] = {0};
-    int length = sprintf_s(line, "%04u-%02u-%02u %02u:%02u:%02u.%03u pid=%lu tid=%lu %s\r\n",
+    char line[512] = {0};
+    int length = sprintf_s(line, "%04u-%02u-%02u %02u:%02u:%02u.%03u pid=%lu tid=%lu %s\\r\\n",
         now.wYear, now.wMonth, now.wDay, now.wHour, now.wMinute, now.wSecond,
         now.wMilliseconds, GetCurrentProcessId(), GetCurrentThreadId(), eventName);
-    DWORD written = 0;
-    if (length > 0) WriteFile(file, line, (DWORD)length, &written, NULL);
-    CloseHandle(file);
+    if (length <= 0) return;
+    OutputDebugStringA(line);
+
+    char path[MAX_PATH] = {0};
+    DWORD tempLength = GetTempPathA(MAX_PATH - 64, path);
+    if (tempLength > 0 && tempLength < MAX_PATH - 64) {
+        strcat_s(path, MAX_PATH, "VirtualFileScanner-lifecycle.log");
+        PasionWriteLifecycleLog(path, line, (DWORD)length);
+    }
+
+    char localAppData[MAX_PATH] = {0};
+    if (SUCCEEDED(SHGetFolderPathA(NULL, CSIDL_LOCAL_APPDATA | CSIDL_FLAG_CREATE,
+                                   NULL, SHGFP_TYPE_CURRENT, localAppData))) {
+        char folder[MAX_PATH] = {0};
+        strcpy_s(folder, MAX_PATH, localAppData);
+        strcat_s(folder, MAX_PATH, "\\VirtualFileScanner");
+        if (CreateDirectoryA(folder, NULL) || GetLastError() == ERROR_ALREADY_EXISTS) {
+            char appDataPath[MAX_PATH] = {0};
+            strcpy_s(appDataPath, MAX_PATH, folder);
+            strcat_s(appDataPath, MAX_PATH, "\\VirtualFileScanner-lifecycle.log");
+            PasionWriteLifecycleLog(appDataPath, line, (DWORD)length);
+        }
+    }
 }
 
 class PasionNativeUI : public CTWAIN_UI {
