@@ -208,6 +208,7 @@ $source = $source.Replace($scanlineAnchor, $scanlineReplacement)
 
 # Replace the rescale call's legacy bilinear filter with bicubic interpolation.
 $source = $source.Replace('pDib = FreeImage_Rescale( m_pDIB, unNewWidth, unNewHeight, FILTER_BILINEAR);','pDib = FreeImage_Rescale(m_pDIB, (int)newWidth, (int)newHeight, FILTER_BICUBIC);')
+$source = $source.Replace('<< unNewWidth << " x " << unNewHeight', '<< newWidth << " x " << newHeight')
 
 # Widen internal counters/dimensions so images are not silently truncated at 16 bits.
 $headerPath = "upstream/TWAIN-Samples/Twain_DS_sample01/src/CScanner_FreeImage.h"
