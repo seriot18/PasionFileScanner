@@ -147,8 +147,8 @@ Write-Host "Patched TWAIN source with multi-file picker."
 
 $projectPath = "upstream/TWAIN-Samples/Twain_DS_sample01/visual_studio/TWAINDS_VS2017.vcxproj"
 $project = [System.IO.File]::ReadAllText($projectPath)
-$project = $project.Replace("User32.lib;", "User32.lib;comdlg32.lib;Shell32.lib;Ole32.lib;")
-$project = $project.Replace("user32.lib;", "user32.lib;comdlg32.lib;shell32.lib;ole32.lib;")
+$project = $project.Replace("User32.lib;", "User32.lib;comdlg32.lib;Shell32.lib;Ole32.lib;Gdiplus.lib;")
+$project = $project.Replace("user32.lib;", "user32.lib;comdlg32.lib;shell32.lib;ole32.lib;gdiplus.lib;")
 [System.IO.File]::WriteAllText($projectPath, $project, [System.Text.Encoding]::UTF8)
 Write-Host "Added common-dialog library dependency."
 
@@ -173,6 +173,7 @@ $uiCode = @'
 #include <string>
 #include <shobjidl.h>
 #include <shlobj.h>
+#include <gdiplus.h>
 
 extern void PasionSetSelectedFiles(const std::vector<std::string>& files);
 extern void PasionResetSelectedFiles();
@@ -245,33 +246,84 @@ class PasionNativeUI : public CTWAIN_UI {
     void Preview() {
         int i=(int)SendMessage(m_list,LB_GETCURSEL,0,0);
         if(i<0 || i>=(int)m_files.size()) return;
-        // Use the Windows Shell thumbnail provider. It supports common image
-        // formats and PDF when a PDF thumbnail provider (Edge/Adobe) is installed.
+
+        // Clear the previous bitmap and switch the STATIC control to text mode
+        // while decoding, so errors are visible to the user.
+        HBITMAP previous=(HBITMAP)SendMessage(m_preview,STM_SETIMAGE,IMAGE_BITMAP,0);
+        if(previous) DeleteObject(previous);
+        m_previewBitmap=NULL;
+        LONG_PTR style=GetWindowLongPtr(m_preview,GWL_STYLE);
+        SetWindowLongPtr(m_preview,GWL_STYLE,(style&~SS_TYPEMASK)|SS_CENTER);
+        SetWindowTextA(m_preview,"Generando vista previa...");
+
         int needed=MultiByteToWideChar(CP_ACP,0,m_files[i].c_str(),-1,NULL,0);
-        if(needed<=0) return;
-        std::vector<wchar_t> path((size_t)needed);
-        MultiByteToWideChar(CP_ACP,0,m_files[i].c_str(),-1,path.data(),needed);
-        HRESULT comHr=CoInitializeEx(NULL,COINIT_APARTMENTTHREADED);
-        bool uninitCom=SUCCEEDED(comHr);
-        IShellItem* item=NULL;
-        IShellItemImageFactory* factory=NULL;
-        HBITMAP bitmap=NULL;
-        HRESULT hr=SHCreateItemFromParsingName(path.data(),NULL,IID_PPV_ARGS(&item));
-        if(SUCCEEDED(hr)) hr=item->QueryInterface(IID_PPV_ARGS(&factory));
-        if(SUCCEEDED(hr)) {
-            SIZE size={420,380};
-            hr=factory->GetImage(size,SIIGBF_RESIZETOFIT|SIIGBF_THUMBNAILONLY,&bitmap);
-        }
-        if(factory) factory->Release();
-        if(item) item->Release();
-        if(uninitCom) CoUninitialize();
-        if(FAILED(hr) || !bitmap) {
-            SetWindowTextA(m_preview,"No hay vista previa disponible. Para PDF, instala un visor con proveedor de miniaturas.");
+        if(needed<=0) {
+            SetWindowTextA(m_preview,"No se pudo leer la ruta del documento.");
             return;
         }
+        std::vector<wchar_t> path((size_t)needed);
+        MultiByteToWideChar(CP_ACP,0,m_files[i].c_str(),-1,path.data(),needed);
+
+        HBITMAP bitmap=NULL;
+        // Decode raster images directly with GDI+. This avoids depending on
+        // Windows Explorer thumbnail cache/providers for JPG, PNG, BMP, GIF and TIFF.
+        Gdiplus::GdiplusStartupInput gdiplusInput;
+        ULONG_PTR gdiplusToken=0;
+        if(Gdiplus::GdiplusStartup(&gdiplusToken,&gdiplusInput,NULL)==Gdiplus::Ok) {
+            {
+                Gdiplus::Bitmap source(path.data());
+                if(source.GetLastStatus()==Gdiplus::Ok && source.GetWidth()>0 && source.GetHeight()>0) {
+                    Gdiplus::Bitmap canvas(420,380,PixelFormat32bppARGB);
+                    if(canvas.GetLastStatus()==Gdiplus::Ok) {
+                        Gdiplus::Graphics graphics(&canvas);
+                        graphics.Clear(Gdiplus::Color(255,255,255,255));
+                        graphics.SetInterpolationMode(Gdiplus::InterpolationModeHighQualityBicubic);
+                        double sx=420.0/(double)source.GetWidth();
+                        double sy=380.0/(double)source.GetHeight();
+                        double scale=(sx<sy)?sx:sy;
+                        INT width=(INT)(source.GetWidth()*scale);
+                        INT height=(INT)(source.GetHeight()*scale);
+                        INT x=(420-width)/2;
+                        INT y=(380-height)/2;
+                        if(graphics.DrawImage(&source,x,y,width,height)==Gdiplus::Ok)
+                            canvas.GetHBITMAP(Gdiplus::Color(255,255,255,255),&bitmap);
+                    }
+                }
+            }
+            Gdiplus::GdiplusShutdown(gdiplusToken);
+        }
+
+        // PDF files (and unsupported raster formats) can use the Windows Shell
+        // image factory. Unlike THUMBNAILONLY, RESIZETOFIT also permits a file icon
+        // when the machine has no registered PDF thumbnail provider.
+        if(!bitmap) {
+            HRESULT comHr=CoInitializeEx(NULL,COINIT_APARTMENTTHREADED);
+            bool uninitCom=SUCCEEDED(comHr);
+            IShellItem* item=NULL;
+            IShellItemImageFactory* factory=NULL;
+            HRESULT hr=SHCreateItemFromParsingName(path.data(),NULL,IID_PPV_ARGS(&item));
+            if(SUCCEEDED(hr)) hr=item->QueryInterface(IID_PPV_ARGS(&factory));
+            if(SUCCEEDED(hr)) {
+                SIZE size={420,380};
+                hr=factory->GetImage(size,SIIGBF_RESIZETOFIT,&bitmap);
+            }
+            if(factory) factory->Release();
+            if(item) item->Release();
+            if(uninitCom) CoUninitialize();
+        }
+
+        if(!bitmap) {
+            SetWindowTextA(m_preview,"No se pudo generar la vista previa de este archivo.");
+            return;
+        }
+        style=GetWindowLongPtr(m_preview,GWL_STYLE);
+        SetWindowLongPtr(m_preview,GWL_STYLE,(style&~SS_TYPEMASK)|SS_BITMAP);
+        SetWindowTextA(m_preview,"");
         HBITMAP old=(HBITMAP)SendMessage(m_preview,STM_SETIMAGE,IMAGE_BITMAP,(LPARAM)bitmap);
         if(old) DeleteObject(old);
         m_previewBitmap=bitmap;
+        InvalidateRect(m_preview,NULL,TRUE);
+        UpdateWindow(m_preview);
     }
     void Button(const char* t,int id,int x,int w) {
         CreateWindowA("BUTTON",t,WS_CHILD|WS_VISIBLE|BS_PUSHBUTTON,x,535,w,32,m_w,(HMENU)(INT_PTR)id,GetModuleHandle(NULL),NULL);
