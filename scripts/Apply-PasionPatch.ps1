@@ -264,7 +264,16 @@ class PasionNativeUI : public CTWAIN_UI {
     HWND m_w, m_list, m_preview;
     HBITMAP m_previewBitmap;
     std::vector<std::string> m_files;
-    enum { ADD=101, REMOVE=102, PREVIEW=103, IMPORT=104, EXIT=105 };
+    enum { ADD=101, REMOVE=102, PREVIEW=103, IMPORT=104, EXIT=105, LIST=106 };
+    static LRESULT CALLBACK ListProc(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
+        PasionNativeUI* p=(PasionNativeUI*)GetWindowLongPtr(h,GWLP_USERDATA);
+        if(p && msg==WM_KEYDOWN) {
+            if(wp==VK_RETURN) { p->Preview(); return 0; }
+            if(wp==VK_DELETE) { p->RemoveFile(); return 0; }
+        }
+        WNDPROC old=(WNDPROC)GetPropA(h,"VirtualFileScanner.ListProc");
+        return old ? CallWindowProc(old,h,msg,wp,lp) : DefWindowProc(h,msg,wp,lp);
+    }
     static LRESULT CALLBACK WndProc(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
         PasionNativeUI* p=(PasionNativeUI*)GetWindowLongPtr(h,GWLP_USERDATA);
         if(msg==WM_NCCREATE) {
@@ -273,6 +282,7 @@ class PasionNativeUI : public CTWAIN_UI {
         }
         if(!p) return DefWindowProc(h,msg,wp,lp);
         if(msg==WM_COMMAND) {
+            if(LOWORD(wp)==LIST && HIWORD(wp)==LBN_DBLCLK) { p->Preview(); return 0; }
             switch(LOWORD(wp)) {
             case ADD: p->AddFiles(); return 0;
             case REMOVE: p->RemoveFile(); return 0;
@@ -323,7 +333,22 @@ class PasionNativeUI : public CTWAIN_UI {
     }
     void RemoveFile() {
         int i=(int)SendMessage(m_list,LB_GETCURSEL,0,0);
-        if(i>=0 && i<(int)m_files.size()) { m_files.erase(m_files.begin()+i); Refresh(); }
+        if(i<0 || i>=(int)m_files.size()) return;
+        m_files.erase(m_files.begin()+i);
+        Refresh();
+        if(m_files.empty()) {
+            HBITMAP old=(HBITMAP)SendMessage(m_preview,STM_SETIMAGE,IMAGE_BITMAP,0);
+            if(old) DeleteObject(old);
+            m_previewBitmap=NULL;
+            LONG_PTR style=GetWindowLongPtr(m_preview,GWL_STYLE);
+            SetWindowLongPtr(m_preview,GWL_STYLE,(style&~SS_TYPEMASK)|SS_CENTER);
+            SetWindowTextA(m_preview,"No hay documentos en la lista.");
+            InvalidateRect(m_preview,NULL,TRUE);
+            return;
+        }
+        int next=(i<(int)m_files.size())?i:(int)m_files.size()-1;
+        SendMessage(m_list,LB_SETCURSEL,next,0);
+        Preview();
     }
     void Preview() {
         int i=(int)SendMessage(m_list,LB_GETCURSEL,0,0);
@@ -432,7 +457,11 @@ public:
             if(!m_w) return TWRC_FAILURE;
             CreateWindowA("STATIC","Perfil: Predeterminado     |     Origen: Archivos locales",WS_CHILD|WS_VISIBLE,20,16,840,28,m_w,NULL,GetModuleHandle(NULL),NULL);
             CreateWindowA("STATIC","Documentos para importar",WS_CHILD|WS_VISIBLE,20,55,330,22,m_w,NULL,GetModuleHandle(NULL),NULL);
-            m_list=CreateWindowExA(WS_EX_CLIENTEDGE,"LISTBOX","",WS_CHILD|WS_VISIBLE|LBS_NOTIFY|WS_VSCROLL,20,82,330,400,m_w,NULL,GetModuleHandle(NULL),NULL);
+            m_list=CreateWindowExA(WS_EX_CLIENTEDGE,"LISTBOX","",WS_CHILD|WS_VISIBLE|LBS_NOTIFY|WS_VSCROLL|WS_TABSTOP,20,82,330,400,m_w,(HMENU)(INT_PTR)LIST,GetModuleHandle(NULL),NULL);
+            if(m_list) {
+                SetPropA(m_list,"VirtualFileScanner.ListProc",(HANDLE)SetWindowLongPtr(m_list,GWLP_WNDPROC,(LONG_PTR)ListProc));
+                SetWindowLongPtr(m_list,GWLP_USERDATA,(LONG_PTR)this);
+            }
             CreateWindowA("STATIC","Vista previa",WS_CHILD|WS_VISIBLE,375,55,450,22,m_w,NULL,GetModuleHandle(NULL),NULL);
             m_preview=CreateWindowExA(WS_EX_CLIENTEDGE,"STATIC","Seleccione un documento y pulse Vista previa.",WS_CHILD|WS_VISIBLE|SS_BITMAP|SS_CENTER,375,82,450,400,m_w,NULL,GetModuleHandle(NULL),NULL);
             CreateWindowA("STATIC","Importación de imágenes y documentos locales: JPG, JPEG, PNG, BMP y TIFF.",WS_CHILD|WS_VISIBLE,20,495,820,25,m_w,NULL,GetModuleHandle(NULL),NULL);
