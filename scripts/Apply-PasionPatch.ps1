@@ -158,10 +158,6 @@ $imagePrepAnchor = @'
 $imagePrepReplacement = @'
   m_nSourceWidth  = FreeImage_GetWidth(m_pDIB);
   m_nSourceHeight = FreeImage_GetHeight(m_pDIB);
-  // Preserve the dimensions of the source file for the narrowly-scoped
-  // SIGAR compatibility normalization below.
-  const DWORD pasionOriginalWidth = m_nSourceWidth;
-  const DWORD pasionOriginalHeight = m_nSourceHeight;
 
   // FreeImage returns dots-per-meter as an unsigned integer. Keep the full
   // value and use floating-point DPI math; WORD intermediates can overflow
@@ -209,87 +205,6 @@ $scanlineReplacement = @'
 '@;
 if (-not $source.Contains($scanlineAnchor)) { throw "Could not locate scanline copy block." }
 $source = $source.Replace($scanlineAnchor, $scanlineReplacement)
-
-# Normalize only the reported 2163x2504 JPEG to a 2550x4200 TWAIN page canvas.
-# The image content is scaled proportionally and centered on white padding;
-# the original file remains untouched and all other image dimensions are unchanged.
-$compatAnchor = @'
-  else
-  {
-    FreeImage_Unload(m_pDIB);
-    m_pDIB = pDib;
-  }
-
-  if(m_nRight <= 0 || m_nBottom <= 0)
-'@
-$compatReplacement = @'
-  else
-  {
-    FreeImage_Unload(m_pDIB);
-    m_pDIB = pDib;
-  }
-
-  if (pasionOriginalWidth == 2163 && pasionOriginalHeight == 2504)
-  {
-    const int targetWidth = 2550;
-    const int targetHeight = 4200;
-    const DWORD currentWidth = FreeImage_GetWidth(m_pDIB);
-    const DWORD currentHeight = FreeImage_GetHeight(m_pDIB);
-    if (currentWidth == 0 || currentHeight == 0) return false;
-
-    const double scaleX = (double)targetWidth / (double)currentWidth;
-    const double scaleY = (double)targetHeight / (double)currentHeight;
-    const double scale = (scaleX < scaleY) ? scaleX : scaleY;
-    const int fittedWidth = (int)((double)currentWidth * scale + 0.5);
-    const int fittedHeight = (int)((double)currentHeight * scale + 0.5);
-    if (fittedWidth < 1 || fittedHeight < 1) return false;
-
-    FIBITMAP* fitted = FreeImage_Rescale(m_pDIB, fittedWidth, fittedHeight, FILTER_BICUBIC);
-    if (!fitted) return false;
-
-    FIBITMAP* page = FreeImage_Allocate(targetWidth, targetHeight, 24);
-    if (!page)
-    {
-      FreeImage_Unload(fitted);
-      return false;
-    }
-
-    for (int y = 0; y < targetHeight; ++y)
-    {
-      BYTE* row = FreeImage_GetScanLine(page, y);
-      if (row) memset(row, 0xFF, FreeImage_GetLine(page));
-    }
-
-    const int pasteX = (targetWidth - fittedWidth) / 2;
-    const int pasteY = (targetHeight - fittedHeight) / 2;
-    if (!FreeImage_Paste(page, fitted, pasteX, pasteY, 256))
-    {
-      FreeImage_Unload(fitted);
-      FreeImage_Unload(page);
-      return false;
-    }
-
-    FreeImage_Unload(fitted);
-    FreeImage_Unload(m_pDIB);
-    m_pDIB = page;
-
-    // Override any stale frame bounds so SIGAR receives the complete page.
-    m_nLeft = 0;
-    m_nTop = 0;
-    m_nRight = targetWidth;
-    m_nBottom = targetHeight;
-    m_nSourceWidth = targetWidth;
-    m_nSourceHeight = targetHeight;
-
-    if (CScanner_FreeImage::ms_blShowConsoleMessages)
-      cout << "ds: normalized compatibility JPEG to 2550 x 4200 page; content "
-           << fittedWidth << " x " << fittedHeight << endl;
-  }
-
-  if(m_nRight <= 0 || m_nBottom <= 0)
-'@
-if (-not $source.Contains($compatAnchor)) { throw "Could not locate post-rescale compatibility anchor." }
-$source = $source.Replace($compatAnchor, $compatReplacement)
 
 # Replace the rescale call's legacy bilinear filter with bicubic interpolation.
 $source = $source.Replace('pDib = FreeImage_Rescale( m_pDIB, unNewWidth, unNewHeight, FILTER_BILINEAR);','pDib = FreeImage_Rescale(m_pDIB, (int)newWidth, (int)newHeight, FILTER_BICUBIC);')
