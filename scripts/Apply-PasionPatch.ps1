@@ -274,6 +274,25 @@ $uiCode = @'
 extern void PasionSetSelectedFiles(const std::vector<std::string>& files);
 extern void PasionResetSelectedFiles();
 
+// Append-only lifecycle trace for diagnosing repeated TWAIN enable/disable
+// cycles. The file is written under the current user's TEMP directory.
+static void PasionLifecycleLog(const char* eventName) {
+    char path[MAX_PATH] = {0};
+    if (!GetTempPathA(MAX_PATH, path)) return;
+    strcat_s(path, MAX_PATH, "VirtualFileScanner-lifecycle.log");
+    HANDLE file = CreateFileA(path, FILE_APPEND_DATA, FILE_SHARE_READ | FILE_SHARE_WRITE,
+                              NULL, OPEN_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);
+    if (file == INVALID_HANDLE_VALUE) return;
+    SYSTEMTIME now; GetLocalTime(&now);
+    char line[256] = {0};
+    int length = sprintf_s(line, "%04u-%02u-%02u %02u:%02u:%02u.%03u pid=%lu tid=%lu %s\\r\\n",
+        now.wYear, now.wMonth, now.wDay, now.wHour, now.wMinute, now.wSecond,
+        now.wMilliseconds, GetCurrentProcessId(), GetCurrentThreadId(), eventName);
+    DWORD written = 0;
+    if (length > 0) WriteFile(file, line, (DWORD)length, &written, NULL);
+    CloseHandle(file);
+}
+
 class PasionNativeUI : public CTWAIN_UI {
     HWND m_w, m_list, m_preview;
     HBITMAP m_previewBitmap;
@@ -313,13 +332,13 @@ class PasionNativeUI : public CTWAIN_UI {
                 // Hide before notifying the host: the TWAIN close callback may
                 // synchronously destroy this UI object.
                 ShowWindow(h,SW_HIDE);
-                p->m_pDS->DoCloseDSOkEvent();
+                if (!p->m_closeNotified) { p->m_closeNotified = true; PasionLifecycleLog("UI.Exit.callback.begin"); p->m_pDS->DoCloseDSOkEvent(); }
                 return 0;
             }
         }
         if(msg==WM_CLOSE) {
             ShowWindow(h,SW_HIDE);
-            p->m_pDS->DoCloseDSRequestEvent();
+            if (!p->m_closeNotified) { p->m_closeNotified = true; PasionLifecycleLog("UI.WM_CLOSE.callback.begin"); p->m_pDS->DoCloseDSRequestEvent(); }
             return 0;
         }
         if(msg==WM_NCDESTROY) {
@@ -448,23 +467,42 @@ class PasionNativeUI : public CTWAIN_UI {
         InvalidateRect(m_preview,NULL,TRUE);
         UpdateWindow(m_preview);
     }
+    void CleanupWindow() {
+        if (m_destroying) return;
+        m_destroying = true;
+        PasionLifecycleLog("CleanupWindow.begin");
+        // Restore the LISTBOX procedure and remove every subclass property
+        // before the control or its owning window is destroyed.
+        if (m_list && IsWindow(m_list)) {
+            WNDPROC old = (WNDPROC)GetPropA(m_list, "VirtualFileScanner.ListProc");
+            if (old) SetWindowLongPtr(m_list, GWLP_WNDPROC, (LONG_PTR)old);
+            RemovePropA(m_list, "VirtualFileScanner.ListProc");
+            SetWindowLongPtr(m_list, GWLP_USERDATA, 0);
+        }
+        if (m_previewBitmap) {
+            DeleteObject(m_previewBitmap);
+            m_previewBitmap = NULL;
+        }
+        if (m_w && IsWindow(m_w)) {
+            SetWindowLongPtr(m_w, GWLP_USERDATA, 0);
+            DestroyWindow(m_w);
+        }
+        m_w = NULL; m_list = NULL; m_preview = NULL;
+        PasionLifecycleLog("CleanupWindow.end");
+    }
     void Button(const char* t,int id,int x,int w) {
         CreateWindowA("BUTTON",t,WS_CHILD|WS_VISIBLE|BS_PUSHBUTTON,x,535,w,32,m_w,(HMENU)(INT_PTR)id,GetModuleHandle(NULL),NULL);
     }
 public:
-    PasionNativeUI(CTWAINDS_FreeImage* d):CTWAIN_UI(d),m_w(NULL),m_list(NULL),m_preview(NULL),m_previewBitmap(NULL) {}
+    PasionNativeUI(CTWAINDS_FreeImage* d):CTWAIN_UI(d),m_w(NULL),m_list(NULL),m_preview(NULL),m_previewBitmap(NULL),m_destroying(false),m_closeNotified(false) { PasionLifecycleLog("PasionNativeUI.ctor"); }
     ~PasionNativeUI() {
-        // The HWND must not outlive the C++ object referenced by GWLP_USERDATA.
-        if(m_previewBitmap) { DeleteObject(m_previewBitmap); m_previewBitmap=NULL; }
-        if(m_w && IsWindow(m_w)) {
-            SetWindowLongPtr(m_w,GWLP_USERDATA,0);
-            DestroyWindow(m_w);
-        }
-        m_w=NULL; m_list=NULL; m_preview=NULL;
+        PasionLifecycleLog("PasionNativeUI.dtor.begin");
+        CleanupWindow();
+        PasionLifecycleLog("PasionNativeUI.dtor.end");
     }
     TW_INT16 DisplayTWAINGUI(TW_USERINTERFACE d,bool setup,bool indicators) {
         if(m_w && !IsWindow(m_w)) { m_w=NULL; m_list=NULL; m_preview=NULL; }
-        CTWAIN_UI::DisplayTWAINGUI(d,setup,indicators);
+        m_destroying = false;\n        m_closeNotified = false;\n        PasionLifecycleLog("DisplayTWAINGUI");\n        CTWAIN_UI::DisplayTWAINGUI(d,setup,indicators);
         static const char* name="VirtualFileScannerWindow";
         static bool reg=false;
         if(!reg) { WNDCLASSA c={0}; c.lpfnWndProc=WndProc; c.hInstance=GetModuleHandle(NULL); c.hCursor=LoadCursor(NULL,IDC_ARROW); c.hbrBackground=(HBRUSH)(COLOR_BTNFACE+1); c.lpszClassName=name; if(!RegisterClassA(&c)&&GetLastError()!=ERROR_CLASS_ALREADY_EXISTS) return TWRC_FAILURE; reg=true; }
@@ -486,17 +524,12 @@ public:
         ShowWindow(m_w,SW_SHOW); SetForegroundWindow(m_w); UpdateWindow(m_w); return TWRC_SUCCESS;
     }
     void DestroyTWAINGUI() {
+        PasionLifecycleLog("DestroyTWAINGUI.enter");
         CTWAIN_UI::DestroyTWAINGUI();
-        if(m_previewBitmap) { DeleteObject(m_previewBitmap); m_previewBitmap=NULL; }
-        // A TWAIN disable ends this UI session. Recreate the HWND on the next
-        // enable so it cannot retain a stale host parent or window userdata.
-        if(m_w && IsWindow(m_w)) {
-            SetWindowLongPtr(m_w,GWLP_USERDATA,0);
-            DestroyWindow(m_w);
-        }
-        m_w=NULL; m_list=NULL; m_preview=NULL;
+        CleanupWindow();
         m_files.clear();
-        PasionSetSelectedFiles(std::vector<std::string>());
+        PasionResetSelectedFiles();
+        PasionLifecycleLog("DestroyTWAINGUI.exit");
     }
 };
 CTWAIN_UI* CreateUI(CTWAINDS_FreeImage* p) { return new PasionNativeUI(p); }
