@@ -296,7 +296,7 @@ class PasionNativeUI : public CTWAIN_UI {
         }
         if(!p) return DefWindowProc(h,msg,wp,lp);
         if(msg==WM_COMMAND) {
-            if(LOWORD(wp)==LIST && HIWORD(wp)==LBN_DBLCLK) { p->Preview(); return 0; }
+            // Refresh the preview whenever the list selection changes, including\n            // Up/Down keyboard navigation and single-click selection.\n            if(LOWORD(wp)==LIST && HIWORD(wp)==LBN_SELCHANGE) { p->Preview(); return 0; }\n            if(LOWORD(wp)==LIST && HIWORD(wp)==LBN_DBLCLK) { p->Preview(); return 0; }
             switch(LOWORD(wp)) {
             case ADD: p->AddFiles(); return 0;
             case REMOVE: p->RemoveFile(); return 0;
