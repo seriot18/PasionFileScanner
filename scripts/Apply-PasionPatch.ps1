@@ -285,7 +285,7 @@ static void PasionLifecycleLog(const char* eventName) {
     if (file == INVALID_HANDLE_VALUE) return;
     SYSTEMTIME now; GetLocalTime(&now);
     char line[256] = {0};
-    int length = sprintf_s(line, "%04u-%02u-%02u %02u:%02u:%02u.%03u pid=%lu tid=%lu %s\\r\\n",
+    int length = sprintf_s(line, "%04u-%02u-%02u %02u:%02u:%02u.%03u pid=%lu tid=%lu %s\r\n",
         now.wYear, now.wMonth, now.wDay, now.wHour, now.wMinute, now.wSecond,
         now.wMilliseconds, GetCurrentProcessId(), GetCurrentThreadId(), eventName);
     DWORD written = 0;
@@ -296,6 +296,8 @@ static void PasionLifecycleLog(const char* eventName) {
 class PasionNativeUI : public CTWAIN_UI {
     HWND m_w, m_list, m_preview;
     HBITMAP m_previewBitmap;
+    bool m_destroying;
+    bool m_closeNotified;
     std::vector<std::string> m_files;
     enum { ADD=101, REMOVE=102, PREVIEW=103, IMPORT=104, EXIT=105, LIST=106 };
     static LRESULT CALLBACK ListProc(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
@@ -502,7 +504,10 @@ public:
     }
     TW_INT16 DisplayTWAINGUI(TW_USERINTERFACE d,bool setup,bool indicators) {
         if(m_w && !IsWindow(m_w)) { m_w=NULL; m_list=NULL; m_preview=NULL; }
-        m_destroying = false;\n        m_closeNotified = false;\n        PasionLifecycleLog("DisplayTWAINGUI");\n        CTWAIN_UI::DisplayTWAINGUI(d,setup,indicators);
+        m_destroying = false;
+        m_closeNotified = false;
+        PasionLifecycleLog("DisplayTWAINGUI");
+        CTWAIN_UI::DisplayTWAINGUI(d,setup,indicators);
         static const char* name="VirtualFileScannerWindow";
         static bool reg=false;
         if(!reg) { WNDCLASSA c={0}; c.lpfnWndProc=WndProc; c.hInstance=GetModuleHandle(NULL); c.hCursor=LoadCursor(NULL,IDC_ARROW); c.hbrBackground=(HBRUSH)(COLOR_BTNFACE+1); c.lpszClassName=name; if(!RegisterClassA(&c)&&GetLastError()!=ERROR_CLASS_ALREADY_EXISTS) return TWRC_FAILURE; reg=true; }
