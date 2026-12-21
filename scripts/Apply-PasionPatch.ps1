@@ -147,8 +147,8 @@ Write-Host "Patched TWAIN source with multi-file picker."
 
 $projectPath = "upstream/TWAIN-Samples/Twain_DS_sample01/visual_studio/TWAINDS_VS2017.vcxproj"
 $project = [System.IO.File]::ReadAllText($projectPath)
-$project = $project.Replace("User32.lib;", "User32.lib;comdlg32.lib;")
-$project = $project.Replace("user32.lib;", "user32.lib;comdlg32.lib;")
+$project = $project.Replace("User32.lib;", "User32.lib;comdlg32.lib;Shell32.lib;Ole32.lib;")
+$project = $project.Replace("user32.lib;", "user32.lib;comdlg32.lib;shell32.lib;ole32.lib;")
 [System.IO.File]::WriteAllText($projectPath, $project, [System.Text.Encoding]::UTF8)
 Write-Host "Added common-dialog library dependency."
 
@@ -171,12 +171,15 @@ $uiCode = @'
 #include <commdlg.h>
 #include <vector>
 #include <string>
+#include <shobjidl.h>
+#include <shlobj.h>
 
 extern void PasionSetSelectedFiles(const std::vector<std::string>& files);
 extern void PasionResetSelectedFiles();
 
 class PasionNativeUI : public CTWAIN_UI {
     HWND m_w, m_list, m_preview;
+    HBITMAP m_previewBitmap;
     std::vector<std::string> m_files;
     enum { ADD=101, REMOVE=102, PREVIEW=103, IMPORT=104, EXIT=105 };
     static LRESULT CALLBACK WndProc(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
@@ -218,7 +221,7 @@ class PasionNativeUI : public CTWAIN_UI {
     }
     void AddFiles() {
         char b[65536]={0}; OPENFILENAMEA o={0}; o.lStructSize=sizeof(o); o.hwndOwner=m_w;
-        o.lpstrFilter="Images (*.jpg;*.jpeg;*.png;*.bmp;*.tif;*.tiff)\0*.jpg;*.jpeg;*.png;*.bmp;*.tif;*.tiff\0All files\0*.*\0";
+        o.lpstrFilter="Images and PDF (*.jpg;*.jpeg;*.png;*.bmp;*.tif;*.tiff;*.pdf)\0*.jpg;*.jpeg;*.png;*.bmp;*.tif;*.tiff;*.pdf\0All files\0*.*\0";
         o.lpstrFile=b; o.nMaxFile=sizeof(b); o.Flags=OFN_EXPLORER|OFN_FILEMUSTEXIST|OFN_ALLOWMULTISELECT|OFN_NOCHANGEDIR;
         o.lpstrTitle="Agregar documentos";
         if(!GetOpenFileNameA(&o)) return;
@@ -241,13 +244,37 @@ class PasionNativeUI : public CTWAIN_UI {
     }
     void Preview() {
         int i=(int)SendMessage(m_list,LB_GETCURSEL,0,0);
-        if(i>=0 && i<(int)m_files.size()) SetWindowTextA(m_preview,m_files[i].c_str());
+        if(i<0 || i>=(int)m_files.size()) return;
+        // Use the Windows Shell thumbnail provider. It supports common image
+        // formats and PDF when a PDF thumbnail provider (Edge/Adobe) is installed.
+        int needed=MultiByteToWideChar(CP_ACP,0,m_files[i].c_str(),-1,NULL,0);
+        if(needed<=0) return;
+        std::vector<wchar_t> path((size_t)needed);
+        MultiByteToWideChar(CP_ACP,0,m_files[i].c_str(),-1,path.data(),needed);
+        IShellItem* item=NULL;
+        IShellItemImageFactory* factory=NULL;
+        HBITMAP bitmap=NULL;
+        HRESULT hr=SHCreateItemFromParsingName(path.data(),NULL,IID_PPV_ARGS(&item));
+        if(SUCCEEDED(hr)) hr=item->QueryInterface(IID_PPV_ARGS(&factory));
+        if(SUCCEEDED(hr)) {
+            SIZE size={420,380};
+            hr=factory->GetImage(size,SIIGBF_RESIZETOFIT|SIIGBF_THUMBNAILONLY,&bitmap);
+        }
+        if(factory) factory->Release();
+        if(item) item->Release();
+        if(FAILED(hr) || !bitmap) {
+            SetWindowTextA(m_preview,"No hay vista previa disponible. Para PDF, instala un visor con proveedor de miniaturas.");
+            return;
+        }
+        HBITMAP old=(HBITMAP)SendMessage(m_preview,STM_SETIMAGE,IMAGE_BITMAP,(LPARAM)bitmap);
+        if(old) DeleteObject(old);
+        m_previewBitmap=bitmap;
     }
     void Button(const char* t,int id,int x,int w) {
         CreateWindowA("BUTTON",t,WS_CHILD|WS_VISIBLE|BS_PUSHBUTTON,x,535,w,32,m_w,(HMENU)(INT_PTR)id,GetModuleHandle(NULL),NULL);
     }
 public:
-    PasionNativeUI(CTWAINDS_FreeImage* d):CTWAIN_UI(d),m_w(NULL),m_list(NULL),m_preview(NULL) {}
+    PasionNativeUI(CTWAINDS_FreeImage* d):CTWAIN_UI(d),m_w(NULL),m_list(NULL),m_preview(NULL),m_previewBitmap(NULL) {}
     ~PasionNativeUI() {
         // The HWND must not outlive the C++ object referenced by GWLP_USERDATA.
         if(m_w && IsWindow(m_w)) {
@@ -269,7 +296,7 @@ public:
             CreateWindowA("STATIC","Documentos para importar",WS_CHILD|WS_VISIBLE,20,55,330,22,m_w,NULL,GetModuleHandle(NULL),NULL);
             m_list=CreateWindowExA(WS_EX_CLIENTEDGE,"LISTBOX","",WS_CHILD|WS_VISIBLE|LBS_NOTIFY|WS_VSCROLL,20,82,330,400,m_w,NULL,GetModuleHandle(NULL),NULL);
             CreateWindowA("STATIC","Vista previa",WS_CHILD|WS_VISIBLE,375,55,450,22,m_w,NULL,GetModuleHandle(NULL),NULL);
-            m_preview=CreateWindowExA(WS_EX_CLIENTEDGE,"STATIC","Seleccione un documento y pulse Vista previa.",WS_CHILD|WS_VISIBLE|SS_CENTER|SS_CENTERIMAGE,375,82,450,400,m_w,NULL,GetModuleHandle(NULL),NULL);
+            m_preview=CreateWindowExA(WS_EX_CLIENTEDGE,"STATIC","Seleccione un documento y pulse Vista previa.",WS_CHILD|WS_VISIBLE|SS_BITMAP|SS_CENTER,375,82,450,400,m_w,NULL,GetModuleHandle(NULL),NULL);
             CreateWindowA("STATIC","Importación de imágenes y documentos locales: JPG, JPEG, PNG, BMP y TIFF.",WS_CHILD|WS_VISIBLE,20,495,820,25,m_w,NULL,GetModuleHandle(NULL),NULL);
             Button("Agregar archivos...",ADD,20,145); Button("Quitar",REMOVE,175,90); Button("Vista previa",PREVIEW,375,120); Button("Importar",IMPORT,625,100); Button("Salir",EXIT,740,100);
         }
@@ -291,7 +318,7 @@ public:
 CTWAIN_UI* CreateUI(CTWAINDS_FreeImage* p) { return new PasionNativeUI(p); }
 void DestroyUI(CTWAIN_UI* p) { delete p; }
 '@
-[System.IO.File]::WriteAllText($uiPath,$uiCode,[System.Text.Encoding]::ASCII)
+[System.IO.File]::WriteAllText($uiPath,$uiCode,[System.Text.UTF8Encoding]::new($true))
 
 # Remove all Qt compilation units, generated moc/resource files and Qt headers.
 [xml]$projXml = [System.IO.File]::ReadAllText($projectPath)
