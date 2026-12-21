@@ -282,7 +282,7 @@ static void PasionWriteLifecycleLog(const char* path, const char* line, DWORD le
                               NULL, OPEN_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);
     if (file == INVALID_HANDLE_VALUE) {
         char errorLine[384] = {0};
-        sprintf_s(errorLine, "VirtualFileScanner log open failed (%lu): %s\\r\\n",
+        sprintf_s(errorLine, "VirtualFileScanner log open failed (%lu): %s\r\n",
                   (unsigned long)GetLastError(), path);
         OutputDebugStringA(errorLine);
         return;
@@ -294,7 +294,7 @@ static void PasionWriteLifecycleLog(const char* path, const char* line, DWORD le
 static void PasionLifecycleLog(const char* eventName) {
     SYSTEMTIME now; GetLocalTime(&now);
     char line[512] = {0};
-    int length = sprintf_s(line, "%04u-%02u-%02u %02u:%02u:%02u.%03u pid=%lu tid=%lu %s\\r\\n",
+    int length = sprintf_s(line, "%04u-%02u-%02u %02u:%02u:%02u.%03u pid=%lu tid=%lu %s\r\n",
         now.wYear, now.wMonth, now.wDay, now.wHour, now.wMinute, now.wSecond,
         now.wMilliseconds, GetCurrentProcessId(), GetCurrentThreadId(), eventName);
     if (length <= 0) return;
