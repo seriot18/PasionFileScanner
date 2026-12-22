@@ -4,7 +4,7 @@ on:
   push:
     branches: [ main, test/conditional-300dpi-over-5mp, test/live-keyboard-preview, fix/restore-preview-events, fix/reinvocation-lifecycle, fix/format-aware-image-normalization ]
   pull_request:
-    branches: [ main ]
+    branches: [ main ] # PR builds validate TWAIN changes before merge
 permissions:
   contents: read
 jobs:
