@@ -341,7 +341,7 @@ static void PasionWriteLifecycleLog(const char* path, const char* line, DWORD le
     WriteFile(file, line, length, &written, NULL);
     CloseHandle(file);
 }
-static void PasionLifecycleLog(const char* eventName) {
+void PasionLifecycleLog(const char* eventName) {
     SYSTEMTIME now; GetLocalTime(&now);
     char line[512] = {0};
     int length = sprintf_s(line, "%04u-%02u-%02u %02u:%02u:%02u.%03u pid=%lu tid=%lu %s\r\n",
@@ -706,6 +706,33 @@ $transferReadyReplacement = @'
 '@
 if (-not $dsSource.Contains($transferReadyBlock)) { throw "Could not locate transfer-ready completion block." }
 $dsSource = $dsSource.Replace($transferReadyBlock, $transferReadyReplacement)
+
+# Instrument the TWAIN state transitions which bracket MSG_DISABLEDS and
+# subsequent MSG_CLOSEDS / data-source unload. This is diagnostic-only.
+$dsSource = $dsSource.Replace('extern void PasionResetSelectedFiles();', 'extern void PasionResetSelectedFiles();' + $nl + 'extern void PasionLifecycleLog(const char* eventName);')
+
+$dsSource = $dsSource.Replace('CTWAINDS_FreeImage::~CTWAINDS_FreeImage()' + $nl + '{', 'CTWAINDS_FreeImage::~CTWAINDS_FreeImage()' + $nl + '{' + $nl + '  PasionLifecycleLog("DS.destructor.begin");')
+$dsSource = $dsSource.Replace('    m_pICAP_FRAMES = 0;' + $nl + '  }' + $nl + '  return;' + $nl + '}', '    m_pICAP_FRAMES = 0;' + $nl + '  }' + $nl + '  PasionLifecycleLog("DS.destructor.end");' + $nl + '  return;' + $nl + '}')
+
+$dsSource = $dsSource.Replace('TW_INT16 CTWAINDS_FreeImage::openDS(pTW_IDENTITY  _pOrigin)' + $nl + '{', 'TW_INT16 CTWAINDS_FreeImage::openDS(pTW_IDENTITY  _pOrigin)' + $nl + '{' + $nl + '  PasionLifecycleLog("DS.openDS.enter");')
+$dsSource = $dsSource.Replace('  m_App = *_pOrigin;' + $nl + $nl + '  m_DocumentNumber = 0;', '  m_App = *_pOrigin;' + $nl + '  PasionLifecycleLog("DS.openDS.session-established");' + $nl + $nl + '  m_DocumentNumber = 0;')
+$dsSource = $dsSource.Replace('  return ret;' + $nl + '}' + $nl + $nl + '//////////////////////////////////////////////////////////////////////////////' + $nl + 'TW_INT16 CTWAINDS_FreeImage::closeDS()', '  PasionLifecycleLog("DS.openDS.exit");' + $nl + '  return ret;' + $nl + '}' + $nl + $nl + '//////////////////////////////////////////////////////////////////////////////' + $nl + 'TW_INT16 CTWAINDS_FreeImage::closeDS()')
+
+$dsSource = $dsSource.Replace('TW_INT16 CTWAINDS_FreeImage::closeDS()' + $nl + '{', 'TW_INT16 CTWAINDS_FreeImage::closeDS()' + $nl + '{' + $nl + '  PasionLifecycleLog("DS.closeDS.enter");')
+$dsSource = $dsSource.Replace('  memset(&m_App, 0, sizeof(m_App));' + $nl + '  return TWRC_SUCCESS;', '  memset(&m_App, 0, sizeof(m_App));' + $nl + '  PasionLifecycleLog("DS.closeDS.session-cleared");' + $nl + '  return TWRC_SUCCESS;')
+
+$dsSource = $dsSource.Replace('TW_INT16 CTWAINDS_FreeImage::enableDS(pTW_USERINTERFACE _pData)' + $nl + '{', 'TW_INT16 CTWAINDS_FreeImage::enableDS(pTW_USERINTERFACE _pData)' + $nl + '{' + $nl + '  PasionLifecycleLog("DS.enableDS.enter");')
+$dsSource = $dsSource.Replace('  if(m_pGUI->DisplayTWAINGUI(*_pData,false,bIndicators)!=TWRC_SUCCESS)', '  PasionLifecycleLog("DS.enableDS.before-display-ui");' + $nl + '  if(m_pGUI->DisplayTWAINGUI(*_pData,false,bIndicators)!=TWRC_SUCCESS)')
+$dsSource = $dsSource.Replace('  return TWRC_SUCCESS;' + $nl + '}' + $nl + '//////////////////////////////////////////////////////////////////////////////' + $nl + 'TW_INT16 CTWAINDS_FreeImage::enableDSOnly', '  PasionLifecycleLog("DS.enableDS.exit");' + $nl + '  return TWRC_SUCCESS;' + $nl + '}' + $nl + '//////////////////////////////////////////////////////////////////////////////' + $nl + 'TW_INT16 CTWAINDS_FreeImage::enableDSOnly')
+
+$dsSource = $dsSource.Replace('TW_INT16 CTWAINDS_FreeImage::enableDSOnly(pTW_USERINTERFACE _pData)' + $nl + '{', 'TW_INT16 CTWAINDS_FreeImage::enableDSOnly(pTW_USERINTERFACE _pData)' + $nl + '{' + $nl + '  PasionLifecycleLog("DS.enableDSOnly.enter");')
+$dsSource = $dsSource.Replace('  if(m_pGUI->DisplayTWAINGUI(*_pData,true,false)!=TWRC_SUCCESS)', '  PasionLifecycleLog("DS.enableDSOnly.before-display-ui");' + $nl + '  if(m_pGUI->DisplayTWAINGUI(*_pData,true,false)!=TWRC_SUCCESS)')
+
+$dsSource = $dsSource.Replace('TW_INT16 CTWAINDS_FreeImage::disableDS(pTW_USERINTERFACE _pData)' + $nl + '{', 'TW_INT16 CTWAINDS_FreeImage::disableDS(pTW_USERINTERFACE _pData)' + $nl + '{' + $nl + '  PasionLifecycleLog("DS.disableDS.MSG_DISABLEDS.enter");')
+$dsSource = $dsSource.Replace('  m_pGUI->DestroyTWAINGUI();', '  PasionLifecycleLog("DS.disableDS.before-destroy-ui");' + $nl + '  m_pGUI->DestroyTWAINGUI();' + $nl + '  PasionLifecycleLog("DS.disableDS.after-destroy-ui");')
+$dsSource = $dsSource.Replace('  m_Scanner.Unlock();', '  PasionLifecycleLog("DS.disableDS.before-scanner-unlock");' + $nl + '  m_Scanner.Unlock();' + $nl + '  PasionLifecycleLog("DS.disableDS.after-scanner-unlock");')
+$dsSource = $dsSource.Replace('  m_CurrentState = dsState_Open;' + $nl + '  return TWRC_SUCCESS;' + $nl + '}' + $nl + '//////////////////////////////////////////////////////////////////////////////' + $nl + 'TW_INT16 CTWAINDS_FreeImage::getMemoryXfer', '  m_CurrentState = dsState_Open;' + $nl + '  PasionLifecycleLog("DS.disableDS.state-open-return");' + $nl + '  return TWRC_SUCCESS;' + $nl + '}' + $nl + '//////////////////////////////////////////////////////////////////////////////' + $nl + 'TW_INT16 CTWAINDS_FreeImage::getMemoryXfer')
+
 [System.IO.File]::WriteAllText($dsPath, $dsSource, [System.Text.Encoding]::UTF8)
 Write-Host "Enabled native file picker for TWAIN ShowUI=TRUE and ShowUI=FALSE."
 
