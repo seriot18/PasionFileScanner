@@ -2,7 +2,9 @@ name: Build Pasión File Scanner x86
 on:
   workflow_dispatch:
   push:
-    branches: [ main, test/conditional-300dpi-over-5mp, test/live-keyboard-preview, fix/restore-preview-events, fix/reinvocation-lifecycle ]
+    branches: [ main, test/conditional-300dpi-over-5mp, test/live-keyboard-preview, fix/restore-preview-events, fix/reinvocation-lifecycle, fix/format-aware-image-normalization ]
+  pull_request:
+    branches: [ main ]
 permissions:
   contents: read
 jobs:
