@@ -144,6 +144,56 @@ if (-not $source.Contains("#include <windows.h>")) {
 }
 # Harden image geometry and scanline copying. The upstream sample used WORD
 # for FreeImage dimensions/DPM and could truncate high-resolution metadata.
+$formatNormalizeAnchor = @'
+  // convert all scanned images to 24 bit as a starting point, if they are less
+  // then 24 bit.  This is because the scaling functions only work on 8/24/32
+  // bit images.
+  if(FreeImage_GetBPP(m_pDIB) < 24 )
+  {
+    FIBITMAP *pDib = FreeImage_ConvertTo24Bits(m_pDIB);
+    FreeImage_Unload(m_pDIB);
+    m_pDIB = pDib;
+  }
+'@
+$formatNormalizeReplacement = @'
+  // Normalize every decoded format to the 24-bit RGB layout required by the
+  // TWAIN transfer path. In particular, PNG commonly decodes to 32-bit RGBA;
+  // copying those 4-byte pixels into a 3-byte RGB transfer row shifts pixels
+  // and can make the right side of the document appear clipped.
+  FREE_IMAGE_FORMAT sourceFormat = FreeImage_GetFileType(m_szSourceImagePath);
+  if (sourceFormat == FIF_UNKNOWN)
+    sourceFormat = FreeImage_GetFIFFromFilename(m_szSourceImagePath);
+
+  // Transparency has no representation in the current TWAIN RGB transfer.
+  // Flatten transparency-capable source formats over white before removing
+  // alpha so transparent paper/background areas remain visually faithful.
+  if ((sourceFormat == FIF_PNG || sourceFormat == FIF_GIF ||
+       sourceFormat == FIF_TIFF || sourceFormat == FIF_BMP) &&
+      FreeImage_IsTransparent(m_pDIB))
+  {
+    RGBQUAD whiteBackground = { 255, 255, 255, 0 };
+    FIBITMAP *pFlattened = FreeImage_Composite(m_pDIB, FALSE, &whiteBackground, NULL);
+    if (0 == pFlattened)
+      return false;
+    FreeImage_Unload(m_pDIB);
+    m_pDIB = pFlattened;
+  }
+
+  // JPEG normally arrives as 24-bit and remains unchanged. PNG, BMP, TIFF,
+  // GIF and any other decoder output with a different bit depth are converted
+  // once to the exact 24-bit RGB layout expected by TWAIN.
+  if (FreeImage_GetBPP(m_pDIB) != 24)
+  {
+    FIBITMAP *pNormalized = FreeImage_ConvertTo24Bits(m_pDIB);
+    if (0 == pNormalized)
+      return false;
+    FreeImage_Unload(m_pDIB);
+    m_pDIB = pNormalized;
+  }
+'@
+if (-not $source.Contains($formatNormalizeAnchor)) { throw "Could not locate original image bit-depth normalization block." }
+$source = $source.Replace($formatNormalizeAnchor, $formatNormalizeReplacement)
+
 $imagePrepAnchor = @'
   m_nSourceWidth   = FreeImage_GetWidth(m_pDIB);
   m_nSourceHeight  = FreeImage_GetHeight(m_pDIB);
